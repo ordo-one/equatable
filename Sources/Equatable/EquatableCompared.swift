@@ -66,5 +66,5 @@ public macro EquatableCompared<Strategy: EquatableComparisonStrategy>(using stra
 /// the `users: [any User]` property of `UsersState`. The comparator must accept
 /// the property type and conform to `HashableComparator` if the containing type uses generated hashing.
 @attached(peer)
-public macro EquatableCompared<Strategy: EquatableComparator>(using strategy: Strategy.Type) =
+public macro EquatableCompared<Comparator: EquatableComparator>(using comparator: Comparator.Type) =
     #externalMacro(module: "EquatableMacros", type: "EquatableComparedMacro")
