@@ -151,6 +151,35 @@ struct EquatableComparisonDiagnosticTests {
     }
 
     @Test
+    func comparisonMarkerRejectsExplicitComputedAccessors() {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model {
+                @EquatableCompared(.identity) var value: Object {
+                    get { Object() }
+                    set {}
+                }
+            }
+            """,
+            expandedSource: """
+            struct Model {
+                var value: Object {
+                    get { Object() }
+                    set {}
+                }
+            }
+            """,
+            diagnostics: [DiagnosticSpec(
+                message: "@EquatableCompared can only be applied to instance stored properties",
+                line: 3, column: 5
+            )],
+            macroSpecs: comparisonMacroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test
     func rejectsDuplicateStrategies() {
         assertMacroExpansion(
             """

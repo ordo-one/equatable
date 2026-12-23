@@ -47,7 +47,7 @@ public struct EquatableCheckFailMacro: PeerMacro {
         let remainingAttributes = varDecl.attributes.filter { attribute in
             attribute.as(AttributeSyntax.self)?.attributeName.as(IdentifierTypeSyntax.self)?.name.text != "_EquatableCheck"
         }
-        var fixedDecl = varDecl.with(\.attributes, AttributeListSyntax(remainingAttributes))
+        var fixedDecl = varDecl.with(\.attributes, remainingAttributes)
         fixedDecl = fixedDecl.with(\.leadingTrivia, [])
         fixedDecl.attributes = [.attribute(ignoredAttribute)] + fixedDecl.attributes
 

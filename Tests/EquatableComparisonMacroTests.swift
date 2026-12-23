@@ -1,15 +1,64 @@
 import EquatableMacros
+import SwiftSyntaxMacroExpansion
 import SwiftSyntaxMacrosGenericTestSupport
 import Testing
 
 private func strategyComparison(property: String) -> String {
-    let strategy = "__macro_local_18ComparisonStrategyfMu_"
+    let strategy = "_$comparisonStrategy(__macro_local_18ComparisonStrategyfMu_.self)"
     return "\(strategy).comparisonValue(for: lhs.\(property)) == "
         + "\(strategy).comparisonValue(for: rhs.\(property))"
 }
 
 @Suite
 struct EquatableComparisonMacroTests {
+    @Test(arguments: ["Equatable", "Equatable.Equatable"])
+    func comparisonMarkerAcceptsEnclosingEquatableStruct(parent: String) {
+        assertMacroExpansion(
+            """
+            @available(*, deprecated)
+            @\(parent)
+            struct Model {
+                @EquatableCompared(.identity) var value: Object
+            }
+            """,
+            expandedSource: """
+            @available(*, deprecated)
+            @\(parent)
+            struct Model {
+                var value: Object
+            }
+            """,
+            macroSpecs: ["EquatableCompared": MacroSpec(type: EquatableComparedMacro.self)],
+            failureHandler: failureHander
+        )
+    }
+
+    @Test(arguments: ["Namespace.Strategy.self", "GenericStrategy<Int>.self", "Namespace.Strategy<Int>.self"])
+    func comparisonMarkerAcceptsStrategyMetatypesOnObservedProperties(strategy: String) {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model {
+                @EquatableCompared(using: \(strategy)) var value: Int {
+                    willSet {}
+                    didSet {}
+                }
+            }
+            """,
+            expandedSource: """
+            @Equatable
+            struct Model {
+                var value: Int {
+                    willSet {}
+                    didSet {}
+                }
+            }
+            """,
+            macroSpecs: ["EquatableCompared": MacroSpec(type: EquatableComparedMacro.self)],
+            failureHandler: failureHander
+        )
+    }
+
     @Test
     func hashExpressionsCannotBeShadowedByPropertyNames() {
         assertMacroExpansion(
@@ -36,7 +85,7 @@ struct EquatableComparisonMacroTests {
             extension Model {
                 nonisolated public func hash(into hasher: inout Hasher) {
                     typealias __macro_local_18ComparisonStrategyfMu_ = Normalize
-                    hasher.combine(__macro_local_18ComparisonStrategyfMu_.comparisonValue(for: self.hasher))
+                    hasher.combine(_$comparisonStrategy(__macro_local_18ComparisonStrategyfMu_.self).comparisonValue(for: self.hasher))
                     hasher.combine(
                         { (object: Swift.AnyObject?) -> Swift.ObjectIdentifier? in
                             guard let object else {
@@ -77,7 +126,39 @@ struct EquatableComparisonMacroTests {
             extension Model {
                 nonisolated public func hash(into hasher: inout Hasher) {
                     typealias __macro_local_18ComparisonStrategyfMu_ = Normalize
-                    hasher.combine(__macro_local_18ComparisonStrategyfMu_.comparisonValue(for: self.name))
+                    hasher.combine(_$comparisonStrategy(__macro_local_18ComparisonStrategyfMu_.self).comparisonValue(for: self.name))
+                }
+            }
+            """,
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test(arguments: [
+        ("loadable", "any Loadable", "AnyLoadableComparator"),
+        ("token", "Token", "TokenComparator"),
+        ("users", "[any User]", "UsersComparator"),
+    ])
+    func comparatorOmitsEquatableCheck(property: String, type: String, comparator: String) {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model {
+                @EquatableCompared(using: \(comparator).self)
+                let \(property): \(type)
+            }
+            """,
+            expandedSource: """
+            struct Model {
+                @EquatableCompared(using: \(comparator).self)
+                let \(property): \(type)
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    typealias __macro_local_18ComparisonStrategyfMu_ = \(comparator)
+                    return \(strategyComparison(property: property))
                 }
             }
             """,
@@ -145,7 +226,7 @@ struct EquatableComparisonMacroTests {
             extension Model {
                 nonisolated public func hash(into hasher: inout Hasher) {
                     typealias __macro_local_18ComparisonStrategyfMu_ = Normalize
-                    hasher.combine(__macro_local_18ComparisonStrategyfMu_.comparisonValue(for: self.name))
+                    hasher.combine(_$comparisonStrategy(__macro_local_18ComparisonStrategyfMu_.self).comparisonValue(for: self.name))
                     hasher.combine(
                         { (object: Swift.AnyObject?) -> Swift.ObjectIdentifier? in
                             guard let object else {

@@ -16,8 +16,8 @@ import SwiftSyntaxMacros
 ///
 /// A property whose type is neither `Equatable` nor a class is reported with an error on the property itself.
 /// To achieve that, the macro attaches `@_EquatableCheck` to every compared property; the attribute has no effect
-/// on the generated code. Properties with an explicit `@EquatableCompared` marker are not checked: their projected
-/// value is type-checked inside the generated `==` instead.
+/// on the generated code. For properties with `@EquatableCompared`, the compiler type-checks the selected
+/// comparison inside the generated `==`.
 ///
 /// Structs with arbitrary closures are not supported unless they are marked explicitly with `@EquatableIgnoredUnsafeClosure` -
 /// meaning that they are safe because they don't  influence rendering of the view's body.
@@ -331,14 +331,13 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
         in context: some MacroExpansionContext
     ) throws -> [AttributeSyntax] {
         guard declaration.is(StructDeclSyntax.self),
-              Self.canAttachCheck(from: node),
+              canAttachCheck(from: node),
               let variable = member.as(VariableDeclSyntax.self),
-              // An `@EquatableCompared` property is compared through its projection, which the
-              // generated `==` type-checks; checking the property's own type would be wrong.
+              // The generated `==` type-checks the comparison selected by `@EquatableCompared`.
               // Checked before building the model so that no unique name is consumed here.
               EquatableComparedMacro.attributes(in: variable).isEmpty,
-              case let .property(property) = Self.extractProperty(from: variable, in: context),
-              let attribute = Self.makeCheckAttribute(for: property)
+              case let .property(property) = extractProperty(from: variable, in: context),
+              let attribute = makeCheckAttribute(for: property)
         else {
             return []
         }

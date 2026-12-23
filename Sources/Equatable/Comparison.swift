@@ -13,7 +13,7 @@
 //
 // These are public only because macro expansions must be able to call them. Don't call them directly.
 
-// swiftlint:disable identifier_name large_tuple
+// swiftlint:disable large_tuple
 
 // MARK: - Equality
 
@@ -130,4 +130,4 @@ public func _$hash(_ value: Any.Type, into hasher: inout Hasher) {
 @inlinable
 public func _$hash(_: (some Equatable & AnyObject)?, into _: inout Hasher) {}
 
-// swiftlint:enable identifier_name large_tuple
+// swiftlint:enable large_tuple
