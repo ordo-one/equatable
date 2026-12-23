@@ -11,7 +11,7 @@ private struct Token {
 }
 
 private enum TokenComparator: EquatableComparator {
-    static func compare(_ lhs: Token, _ rhs: Token) -> Bool {
+    static func areEqual(_ lhs: Token, _ rhs: Token) -> Bool {
         lhs == rhs
     }
 }
@@ -51,7 +51,7 @@ private func == (lhs: any User, rhs: any User) -> Bool {
 }
 
 private enum UsersComparator: EquatableComparator {
-    static func compare(_ lhs: [any User], _ rhs: [any User]) -> Bool {
+    static func areEqual(_ lhs: [any User], _ rhs: [any User]) -> Bool {
         lhs.elementsEqual(rhs) { $0 == $1 }
     }
 }
@@ -63,7 +63,7 @@ private struct UsersState {
 }
 
 private enum MemberComparator: EquatableComparator {
-    static func compare(_ lhs: Member, _ rhs: Member) -> Bool {
+    static func areEqual(_ lhs: Member, _ rhs: Member) -> Bool {
         lhs == rhs
     }
 }
@@ -76,7 +76,7 @@ private struct MemberState {
 }
 
 private enum OrderedIDs<Element: Identifiable>: EquatableComparator {
-    static func compare(_ lhs: [Element], _ rhs: [Element]) -> Bool {
+    static func areEqual(_ lhs: [Element], _ rhs: [Element]) -> Bool {
         lhs.elementsEqual(rhs) { $0.id == $1.id }
     }
 }
@@ -112,14 +112,14 @@ private struct RemoteLoadable: Loadable {
 }
 
 private enum AnyLoadableComparisonStrategy: EquatableComparator {
-    static func compare(_ lhs: any Loadable, _ rhs: any Loadable) -> Bool {
+    static func areEqual(_ lhs: any Loadable, _ rhs: any Loadable) -> Bool {
         lhs.identifier == rhs.identifier
     }
 }
 
 private enum AnyLoadableHashStrategy: HashableComparator {
-    static func compare(_ lhs: any Loadable, _ rhs: any Loadable) -> Bool {
-        AnyLoadableComparisonStrategy.compare(lhs, rhs)
+    static func areEqual(_ lhs: any Loadable, _ rhs: any Loadable) -> Bool {
+        AnyLoadableComparisonStrategy.areEqual(lhs, rhs)
     }
 
     static func hash(_ value: any Loadable, into hasher: inout Hasher) {
@@ -148,7 +148,7 @@ private enum CaseInsensitiveName: HashableComparator {
         value
     }
 
-    static func compare(_ lhs: String, _ rhs: String) -> Bool {
+    static func areEqual(_ lhs: String, _ rhs: String) -> Bool {
         lhs.lowercased() == rhs.lowercased()
     }
 

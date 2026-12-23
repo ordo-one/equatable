@@ -13,7 +13,7 @@ public protocol EquatableComparator {
     associatedtype Value
 
     /// Returns whether the two property values are equal.
-    static func compare(_ lhs: Value, _ rhs: Value) -> Bool
+    static func areEqual(_ lhs: Value, _ rhs: Value) -> Bool
 }
 
 /// A comparator that also contributes to the containing type's generated hash.
@@ -55,7 +55,7 @@ public struct _$ComparatorValue<Comparator: EquatableComparator>: Equatable { //
 
     @inlinable
     public static func == (lhs: Self, rhs: Self) -> Bool {
-        Comparator.compare(lhs.value, rhs.value)
+        Comparator.areEqual(lhs.value, rhs.value)
     }
 }
 

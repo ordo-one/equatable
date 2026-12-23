@@ -243,7 +243,7 @@ func == (lhs: any User, rhs: any User) -> Bool {
 }
 
 enum UsersComparator: EquatableComparator {
-    static func compare(_ lhs: [any User], _ rhs: [any User]) -> Bool {
+    static func areEqual(_ lhs: [any User], _ rhs: [any User]) -> Bool {
         lhs.elementsEqual(rhs) { $0 == $1 }
     }
 }
@@ -266,7 +266,7 @@ mismatch and avoids building two arrays with `map`.
 
 ```swift
 enum OrderedIDs<Element: Identifiable>: EquatableComparator {
-    static func compare(_ lhs: [Element], _ rhs: [Element]) -> Bool {
+    static func areEqual(_ lhs: [Element], _ rhs: [Element]) -> Bool {
         lhs.elementsEqual(rhs) { $0.id == $1.id }
     }
 }

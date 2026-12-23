@@ -24,7 +24,7 @@ private func == (lhs: any User, rhs: any User) -> Bool {
 }
 
 private enum UsersComparator: EquatableComparator {
-    static func compare(_ lhs: [any User], _ rhs: [any User]) -> Bool {
+    static func areEqual(_ lhs: [any User], _ rhs: [any User]) -> Bool {
         lhs.elementsEqual(rhs) { $0 == $1 }
     }
 }

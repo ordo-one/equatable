@@ -31,7 +31,7 @@ enum FooComparedByUUIDString: EquatableComparisonStrategy {
 }
 
 enum FooComparator: HashableComparator {
-    static func compare(_ lhs: Foo, _ rhs: Foo) -> Bool {
+    static func areEqual(_ lhs: Foo, _ rhs: Foo) -> Bool {
         lhs.id == rhs.id
     }
 
