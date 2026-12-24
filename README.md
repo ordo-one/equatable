@@ -42,6 +42,9 @@ Then add the dependency to your target:
 
 ## Usage
 
+Browse the [Showcases](Sources/EquatableClient/Showcases) for runnable examples of automatic
+equality, custom comparisons, SwiftUI properties and actor isolation.
+
 Apply the `@Equatable` macro to structs to automatically generate `Equatable` conformance:
 
 ```swift
@@ -100,7 +103,7 @@ struct AvatarView: View {
 
 ## Diagnostics
 
-Macros only see the syntax of the struct, so `@Equatable` can't tell whether a property's type conforms to `Equatable`. To still report the problem on the right line, the macro attaches `@_EquatableCheck(type: ...)` (or `@_EquatableCheck(value: ...)` for properties whose type is inferred from the initializer) to every compared property. The compiler type-checks the argument and resolves it to a pass or fail expansion of that macro. A property that is neither `Equatable` nor a class is reported on the property, with a fix-it that marks it with `@EquatableIgnored`:
+Macros only see the syntax of the struct, so `@Equatable` can't tell whether a property's type conforms to `Equatable`. To still report the problem on the right line, the macro attaches `@_EquatableCheck(type: ...)` (or `@_EquatableCheck(value: ...)` for properties whose type is inferred from the initializer) to each automatically compared property. Properties marked with `@EquatableCompared` skip this check. The compiler type-checks the argument and resolves it to a pass or fail expansion of that macro. A property that is neither `Equatable` nor a class is reported on the property, with a fix-it that marks it with `@EquatableIgnored`:
 
 ```swift
 struct Theme {}
@@ -121,6 +124,18 @@ This technique is described in Point-Free's [Advanced macro technique: static ty
 Use `@EquatableCompared` to select how an instance stored property participates in equality.
 It works with stored properties in `@Equatable` structs, including properties with `willSet` or `didSet` observers.
 Other properties retain their normal comparison behavior and ordering.
+
+| What should determine equality? | Use |
+| --- | --- |
+| Standard equality | Leave the property unannotated |
+| The same object instance | `@EquatableCompared(.identity)` |
+| One property of the stored value | `@EquatableCompared(by:)` |
+| A normalized representation | `EquatableComparisonStrategy` |
+| A custom comparison of two values | `EquatableComparator` |
+| A custom comparison with generated hashing | `HashableComparator` |
+
+Prefer a key path or projection strategy when a natural comparison value exists.
+If that value is `Hashable`, the macro can use it for both equality and hashing.
 
 ### Compare a projected value
 
@@ -192,24 +207,112 @@ struct Category: Hashable {
 value for hashing. Strategy types can be generic or namespaced. Pass an explicit metatype,
 such as `LowercasedString.self`, rather than a variable holding a metatype.
 
-A strategy implements `EquatableComparisonStrategy`, whose `Value` is the property input and
+A normalization strategy implements `EquatableComparisonStrategy`, whose `Value` is the property input and
 whose `ComparisonValue: Equatable` is the comparison representation. Swift can infer both
-associated types from `comparisonValue(for:)`. A strategy can accept optional inputs and
-normalize nil explicitly.
+associated types from `comparisonValue(for:)`. If the strategy overloads that method,
+Swift selects the overload at the call site using the property's static type. For example,
+a `String` property can select a `String` overload even when the strategy's `Value` is `String?`.
+
+### Compare two property values directly
+
+A custom `==` overload lets Swift compare two `any User` values directly. Defining the
+operator does not declare an `Equatable` conformance. Since `any User` doesn't satisfy
+the array's `Element: Equatable` constraint, use `EquatableComparator` to call the
+operator on each pair of elements.
+
+```swift
+protocol User {}
+
+struct Member: User {
+    let name: String
+}
+
+struct Guest: User {
+    let alias: String
+}
+
+func == (lhs: any User, rhs: any User) -> Bool {
+    switch (lhs, rhs) {
+    case let (left as Member, right as Member):
+        left.name == right.name
+    case let (left as Guest, right as Guest):
+        left.alias.lowercased() == right.alias.lowercased()
+    default:
+        false
+    }
+}
+
+enum UsersComparator: EquatableComparator {
+    static func areEqual(_ lhs: [any User], _ rhs: [any User]) -> Bool {
+        lhs.elementsEqual(rhs) { $0 == $1 }
+    }
+}
+
+@Equatable
+struct UsersState {
+    @EquatableCompared(using: UsersComparator.self)
+    let users: [any User]
+}
+```
+
+Here, members match by exact name and guests match by lowercased alias. A member and
+a guest always differ. If you add another `User` type, handle it in `==` so each user
+still compares equal to itself. Arrays must match in length and order.
+
+### Compare ordered identifiers without temporary arrays
+
+When only the sequence of identifiers matters, `elementsEqual` stops at the first
+mismatch and avoids building two arrays with `map`.
+
+```swift
+enum OrderedIDs<Element: Identifiable>: EquatableComparator {
+    static func areEqual(_ lhs: [Element], _ rhs: [Element]) -> Bool {
+        lhs.elementsEqual(rhs) { $0.id == $1.id }
+    }
+}
+```
+
+For generated hashing, conform the comparator to `HashableComparator`. Equal values
+must contribute identical hash components in the same order. Combine the count and
+each identifier in sequence. Leave out the title because changing it preserves equality.
+
+```swift
+extension OrderedIDs: HashableComparator {
+    static func hash(_ value: [Element], into hasher: inout Hasher) {
+        hasher.combine(value.count)
+        for element in value {
+            hasher.combine(element.id)
+        }
+    }
+}
+
+struct Item: Identifiable {
+    let id: Int
+    let title: String
+}
+
+@Equatable
+struct ItemsState: Hashable {
+    @EquatableCompared(using: OrderedIDs<Item>.self)
+    let items: [Item]
+}
+```
 
 ### Requirements and semantics
 
 - Projected values only need `Equatable` for equality. If the containing type uses generated
   hashing, the projected value must also conform to `Hashable`; the compiler enforces this.
-- Projections must be deterministic and free of side effects. They run when a comparison or
-  hash is requested and obey the selected isolation mode. Equality still short-circuits.
+- Equality must be reflexive (`a == a`), symmetric (if `a == b`, then `b == a`) and
+  transitive (if `a == b` and `b == c`, then `a == c`).
+- Projections and comparators must be deterministic and free of side effects. They run
+  in the selected isolation context and may be skipped when equality short-circuits.
 - Projections read current values; they do not snapshot mutable object state. Identity does
   not detect mutations within an existing object. Comparison keys must remain stable while
   a value is stored in a `Set` or used as a dictionary key.
 - Each property can have one comparison marker. Combining it with `@EquatableIgnored`,
   `@EquatableIgnoredUnsafeClosure`, or an automatically skipped SwiftUI wrapper produces an error.
 - Annotated properties are not checked with `@_EquatableCheck` (see [Diagnostics](#diagnostics)); the
-  projected value is type-checked inside the generated `==` instead.
+  compiler type-checks the selected comparison inside the generated `==`.
 - Comparison markers require an enclosing `@Equatable` struct.
   Computed properties, static/class properties, closures, and multi-property declarations
   are unsupported. Write a separate declaration for each annotated property.

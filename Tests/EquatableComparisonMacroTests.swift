@@ -1,9 +1,10 @@
 import EquatableMacros
+import SwiftSyntaxMacroExpansion
 import SwiftSyntaxMacrosGenericTestSupport
 import Testing
 
 private func strategyComparison(property: String) -> String {
-    let strategy = "__macro_local_18ComparisonStrategyfMu_"
+    let strategy = "_$comparisonStrategy(__macro_local_18ComparisonStrategyfMu_.self)"
     return "\(strategy).comparisonValue(for: lhs.\(property)) == "
         + "\(strategy).comparisonValue(for: rhs.\(property))"
 }
@@ -36,7 +37,7 @@ struct EquatableComparisonMacroTests {
             extension Model {
                 nonisolated public func hash(into hasher: inout Hasher) {
                     typealias __macro_local_18ComparisonStrategyfMu_ = Normalize
-                    hasher.combine(__macro_local_18ComparisonStrategyfMu_.comparisonValue(for: self.hasher))
+                    hasher.combine(_$comparisonStrategy(__macro_local_18ComparisonStrategyfMu_.self).comparisonValue(for: self.hasher))
                     hasher.combine(
                         { (object: Swift.AnyObject?) -> Swift.ObjectIdentifier? in
                             guard let object else {
@@ -77,7 +78,39 @@ struct EquatableComparisonMacroTests {
             extension Model {
                 nonisolated public func hash(into hasher: inout Hasher) {
                     typealias __macro_local_18ComparisonStrategyfMu_ = Normalize
-                    hasher.combine(__macro_local_18ComparisonStrategyfMu_.comparisonValue(for: self.name))
+                    hasher.combine(_$comparisonStrategy(__macro_local_18ComparisonStrategyfMu_.self).comparisonValue(for: self.name))
+                }
+            }
+            """,
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test(arguments: [
+        ("loadable", "any Loadable", "AnyLoadableComparator"),
+        ("token", "Token", "TokenComparator"),
+        ("users", "[any User]", "UsersComparator"),
+    ])
+    func comparatorOmitsEquatableCheck(property: String, type: String, comparator: String) {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model {
+                @EquatableCompared(using: \(comparator).self)
+                let \(property): \(type)
+            }
+            """,
+            expandedSource: """
+            struct Model {
+                @EquatableCompared(using: \(comparator).self)
+                let \(property): \(type)
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    typealias __macro_local_18ComparisonStrategyfMu_ = \(comparator)
+                    return \(strategyComparison(property: property))
                 }
             }
             """,
@@ -145,7 +178,7 @@ struct EquatableComparisonMacroTests {
             extension Model {
                 nonisolated public func hash(into hasher: inout Hasher) {
                     typealias __macro_local_18ComparisonStrategyfMu_ = Normalize
-                    hasher.combine(__macro_local_18ComparisonStrategyfMu_.comparisonValue(for: self.name))
+                    hasher.combine(_$comparisonStrategy(__macro_local_18ComparisonStrategyfMu_.self).comparisonValue(for: self.name))
                     hasher.combine(
                         { (object: Swift.AnyObject?) -> Swift.ObjectIdentifier? in
                             guard let object else {

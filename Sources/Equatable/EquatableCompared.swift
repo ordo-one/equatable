@@ -7,6 +7,9 @@ public enum EquatableComparison {
 
 /// Produces the representation used to compare a property and, when applicable, hash it.
 ///
+/// Prefer a projection when each value has a natural comparison key, such as a
+/// lowercased string. Generated hashing can reuse the same key.
+///
 /// Implementations must be deterministic, free of side effects, and accessible from
 /// the isolation context selected by `@Equatable`. The representation must also
 /// conform to `Hashable` when the containing type uses generated hashing.
@@ -55,4 +58,13 @@ public macro EquatableCompared(_ comparison: EquatableComparison) =
 /// skipped SwiftUI property wrappers. Closures and computed properties are unsupported.
 @attached(peer)
 public macro EquatableCompared<Strategy: EquatableComparisonStrategy>(using strategy: Strategy.Type) =
+    #externalMacro(module: "EquatableMacros", type: "EquatableComparedMacro")
+
+/// Compares a property by calling a reusable comparator with both values.
+///
+/// For example, `@EquatableCompared(using: UsersComparator.self)` can compare
+/// the `users: [any User]` property of `UsersState`. The comparator must accept
+/// the property type and conform to `HashableComparator` if the containing type uses generated hashing.
+@attached(peer)
+public macro EquatableCompared<Comparator: EquatableComparator>(using comparator: Comparator.Type) =
     #externalMacro(module: "EquatableMacros", type: "EquatableComparedMacro")

@@ -8,9 +8,14 @@
 /// conforms to `Equatable`, in which case its own `==` is used. The generated `==` calls the overloaded `_$isEqual`
 /// helpers, which is how overload resolution picks the right comparison for each property.
 ///
-/// A property whose type is neither `Equatable` nor a class is reported with an error on the property itself.
-/// To achieve that, the macro attaches `@_EquatableCheck` to every compared property; the attribute has no effect
-/// on the generated code.
+/// Leave properties unannotated for standard equality. Use `@EquatableCompared(.identity)`
+/// to require the same class instance or `@EquatableCompared(by:)` to compare one key path.
+/// With `@EquatableCompared(using:)`, choose `EquatableComparisonStrategy` to normalize
+/// each value, `EquatableComparator` to compare a pair directly, or `HashableComparator`
+/// when that pairwise comparison also needs generated hashing.
+///
+/// Explicitly compared properties skip `@_EquatableCheck`. Swift checks the selected
+/// comparison in the generated equality implementation.
 ///
 /// Structs with arbitary closures are not supported unless they are marked explicitly with `@EquatableIgnoredUnsafeClosure` -
 /// meaning that they are safe because they don't  influence rendering of the view's body.
@@ -269,7 +274,7 @@ public macro EquatableIgnoredUnsafeClosure() = #externalMacro(module: "Equatable
 // The `_EquatableCheck` peer macro is an implementation detail of `@Equatable`.
 //
 // `@Equatable` cannot know whether a property's type conforms to `Equatable`, because macros only
-// see syntax. Instead, it attaches `@_EquatableCheck` to every compared stored property, passing the
+// see syntax. Instead, it attaches `@_EquatableCheck` to each automatically compared stored property, passing the
 // property's type (or initializer value when the type is inferred) as the macro argument. Macro
 // arguments are type-checked, so the compiler selects one of the overloads below:
 //

@@ -85,7 +85,7 @@ struct EquatableProperty {
         case let .keyPath(path):
             "\(base)[keyPath: \(path.trimmedDescription)]"
         case .strategy:
-            "\(strategyAlias).comparisonValue(for: \(base))"
+            "_$comparisonStrategy(\(strategyAlias).self).comparisonValue(for: \(base))"
         }
     }
 }

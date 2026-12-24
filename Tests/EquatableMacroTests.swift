@@ -1,5 +1,7 @@
 // swiftlint:disable all
-import EquatableMacros
+@testable import EquatableMacros
+import SwiftSyntax
+import SwiftSyntaxBuilder
 import SwiftSyntaxMacroExpansion
 import SwiftSyntaxMacrosGenericTestSupport
 import Testing
@@ -412,6 +414,32 @@ struct EquatableMacroTests {
         )
     }
 
+    @Test
+    func qualifiedUnrelatedPropertyWrapperIsStillCompared() {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model {
+                @Other.State var value: Int
+            }
+            """,
+            expandedSource: """
+            struct Model {
+                @Other.State
+                @_EquatableCheck(type: Int.self) var value: Int
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    _$isEqual(lhs.value, rhs.value)
+                }
+            }
+            """,
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
     @Test(arguments: testArguments)
     func markedWithEquatableIgnoredSkipped(isolation: Isolation) async throws {
         let macro = EquatableMacroTests.equatableMacro(for: isolation)
@@ -473,6 +501,45 @@ struct EquatableMacroTests {
 
             \(generatedConformance)
             """.expectedExpansion(macroHasArguments: isolation != .nonisolated),
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test(arguments: ["EquatableIgnored", "EquatableIgnoredUnsafeClosure"])
+    func exclusionMarkersRejectNonProperties(marker: String) {
+        assertMacroExpansion(
+            """
+            @\(marker)
+            func action() {}
+            """,
+            expandedSource: "func action() {}",
+            diagnostics: [DiagnosticSpec(
+                message: "@\(marker) can only be applied to properties",
+                line: 1, column: 1
+            )],
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test
+    func unsafeClosureMarkerRejectsNonClosureProperties() {
+        assertMacroExpansion(
+            """
+            struct Model {
+                @EquatableIgnoredUnsafeClosure var value: Int
+            }
+            """,
+            expandedSource: """
+            struct Model {
+                var value: Int
+            }
+            """,
+            diagnostics: [DiagnosticSpec(
+                message: "@EquatableIgnoredUnsafeClosure can only be applied to closures",
+                line: 2, column: 5
+            )],
             macroSpecs: macroSpecs,
             failureHandler: failureHander
         )
@@ -1327,6 +1394,42 @@ struct EquatableMacroTests {
         )
     }
 
+    #if swift(>=6.2)
+        @Test
+        func attributedHashableConformanceGeneratesMatchingHash() {
+            assertMacroExpansion(
+                """
+                @Equatable(isolation: .main)
+                @MainActor
+                struct Model: @MainActor Hashable {
+                    let value: Int
+                }
+                """,
+                expandedSource: """
+                @MainActor
+                struct Model: @MainActor Hashable {
+                    @_EquatableCheck(type: Int.self)
+                    let value: Int
+                }
+
+                extension Model: @MainActor Equatable {
+                    public static func == (lhs: Self, rhs: Self) -> Bool {
+                        _$isEqual(lhs.value, rhs.value)
+                    }
+                }
+
+                extension Model {
+                    public func hash(into hasher: inout Hasher) {
+                        _$hash(value, into: &hasher)
+                    }
+                }
+                """.expectedExpansion(macroHasArguments: true),
+                macroSpecs: macroSpecs,
+                failureHandler: failureHander
+            )
+        }
+    #endif
+
     @Test(arguments: testArguments)
     func generateHashableConformanceWhenTypesConformsToHashable(isolation: Isolation) async throws {
         let macro = EquatableMacroTests.equatableMacro(for: isolation)
@@ -1489,6 +1592,32 @@ struct EquatableMacroTests {
     }
 
     @Test
+    func emptyMacroArgumentsUseDefaultIsolation() {
+        assertMacroExpansion(
+            """
+            @Equatable()
+            struct Model {
+                let value: Int
+            }
+            """,
+            expandedSource: """
+            struct Model {
+                @_EquatableCheck(type: Int.self)
+                let value: Int
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    _$isEqual(lhs.value, rhs.value)
+                }
+            }
+            """.expectedExpansion(macroHasArguments: true),
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test
     func isolationNonisolated() async throws {
         assertMacroExpansion(
             """
@@ -1522,6 +1651,36 @@ struct EquatableMacroTests {
             macroSpecs: macroSpecs,
             failureHandler: failureHander
         )
+    }
+
+    @Test(arguments: [
+        ("Int8", "Int"), ("Int16", "Int"), ("Int32", "Int"), ("Int64", "Int"),
+        ("UInt8", "UInt"), ("UInt16", "UInt"), ("UInt32", "UInt"), ("UInt64", "UInt"),
+        ("Float", "Double"),
+    ])
+    func numericVariantsHaveEqualComparisonPriority(type: String, reference: String) {
+        let complexity = EquatableMacro.typeComplexity(TypeSyntax(stringLiteral: type))
+        let referenceComplexity = EquatableMacro.typeComplexity(TypeSyntax(stringLiteral: reference))
+        #expect(complexity == referenceComplexity)
+    }
+
+    @Test
+    func comparisonPriorityOrdersCommonTypesBeforeCollections() {
+        let types = [
+            "Bool", "Int", "UInt", "Double", "String", "Character", "Date", "Data", "URL", "UUID",
+            "Int?", "[Int]", "[String: Int]", "CustomType",
+        ]
+        let priorities = types.map { EquatableMacro.typeComplexity(TypeSyntax(stringLiteral: $0)) }
+        #expect(priorities == priorities.sorted())
+        #expect(Set(priorities).count == priorities.count)
+        #expect(priorities.allSatisfy { $0 < EquatableMacro.typeComplexity(nil) })
+    }
+
+    @Test(arguments: ["Namespace.Swift.Array<Int>", "Namespace.Swift.Dictionary<String, Int>"])
+    func nestedCustomTypesAreNotStandardLibraryCollections(type: String) {
+        let complexity = EquatableMacro.typeComplexity(TypeSyntax(stringLiteral: type))
+        let customComplexity = EquatableMacro.typeComplexity("CustomType")
+        #expect(complexity == customComplexity)
     }
 
     @Test
@@ -1617,6 +1776,31 @@ struct EquatableMacroTests {
             extension TestGenericContent: Equatable {
                 nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
                     _$isEqual(lhs.name, rhs.name)
+                }
+            }
+            """,
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test
+    func opaqueStoredTypeDoesNotGenerateInvalidMetatypeCheck() {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model {
+                let value: some Equatable = 1
+            }
+            """,
+            expandedSource: """
+            struct Model {
+                let value: some Equatable = 1
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    _$isEqual(lhs.value, rhs.value)
                 }
             }
             """,
@@ -1759,6 +1943,21 @@ struct EquatableMacroTests {
             """,
             failureHandler: failureHander
         )
+    }
+
+    @Test
+    func compilerPluginRegistersEveryMacroImplementation() {
+        let registered = EquatablePlugin().providingMacros.map(ObjectIdentifier.init)
+        let expected = [
+            ObjectIdentifier(EquatableMacro.self),
+            ObjectIdentifier(EquatableComparedMacro.self),
+            ObjectIdentifier(EquatableIgnoredMacro.self),
+            ObjectIdentifier(EquatableIgnoredUnsafeClosureMacro.self),
+            ObjectIdentifier(EquatableCheckPassMacro.self),
+            ObjectIdentifier(EquatableCheckFailMacro.self),
+        ]
+        #expect(Set(registered) == Set(expected))
+        #expect(registered.count == expected.count)
     }
 
     @Test

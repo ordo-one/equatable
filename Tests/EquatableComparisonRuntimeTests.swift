@@ -1,7 +1,7 @@
 import Equatable
 import Testing
 
-private final class ComparisonDocument {
+final class ComparisonDocument {
     let identifier: Int
     let title: String
 
@@ -11,7 +11,7 @@ private final class ComparisonDocument {
     }
 }
 
-private enum LowercasedString: EquatableComparisonStrategy {
+enum LowercasedString: EquatableComparisonStrategy {
     static func comparisonValue(for value: String) -> String {
         value.lowercased()
     }
