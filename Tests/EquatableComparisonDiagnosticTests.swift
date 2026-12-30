@@ -32,6 +32,11 @@ struct EquatableComparisonDiagnosticTests {
             message: "@EquatableCompared can only be applied to instance stored properties"
         ),
         Misuse(
+            member: "@EquatableCompared(.identity) lazy var value = Object()",
+            expanded: "lazy var value = Object()",
+            message: "@EquatableCompared cannot be applied to lazy properties"
+        ),
+        Misuse(
             member: "@EquatableCompared(.identity) var value: Object, other: Object",
             expanded: "var value: Object, other: Object",
             message: "peer macro can only be applied to a single variable"
@@ -80,6 +85,11 @@ struct EquatableComparisonDiagnosticTests {
             member: "@EquatableCompared(.unknown) var value: Object",
             expanded: "var value: Object",
             message: "@EquatableCompared requires .identity, by: a key path, or using: a strategy"
+        ),
+        Misuse(
+            member: "@EquatableCompared(.identity) @Equatable .EquatableIgnored var value: Object",
+            expanded: "@Equatable .EquatableIgnored var value: Object",
+            message: "@EquatableCompared cannot be combined with an equality exclusion marker"
         ),
         Misuse(
             member: "@EquatableCompared() var value: Object",

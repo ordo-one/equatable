@@ -124,13 +124,13 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct Person {
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let name: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let lastName: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let random: String
-                @_EquatableCheck(type: UUID.self)
+                @_EquatableCheck(value: _$value(of: UUID.self))
                 let id: UUID
             }
 
@@ -189,13 +189,13 @@ struct EquatableMacroTests {
                 let nestedInt: Int
             }
             struct A {
-                @_EquatableCheck(type: NestedType.self)
+                @_EquatableCheck(value: _$value(of: NestedType.self))
                 let nestedType: NestedType
-                @_EquatableCheck(type: [Int].self)
+                @_EquatableCheck(value: _$value(of: [Int].self))
                 let array: [Int]
-                @_EquatableCheck(type: Int.self)
+                @_EquatableCheck(value: _$value(of: Int.self))
                 let basicInt: Int
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let basicString: String
             }
 
@@ -295,7 +295,7 @@ struct EquatableMacroTests {
                 @WKApplicationDelegateAdaptor var wkApplicationDelegateAdaptor: MyAppDelegate
                 @WKExtensionDelegateAdaptor private var extensionDelegate: MyExtensionDelegate
                 static let staticInt: Int = 42
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let title: String
 
                 var body: some View {
@@ -399,7 +399,7 @@ struct EquatableMacroTests {
                 @SwiftUI.WKApplicationDelegateAdaptor var wkApplicationDelegateAdaptor: MyAppDelegate
                 @SwiftUI.WKExtensionDelegateAdaptor private var extensionDelegate: MyExtensionDelegate
                 static let staticInt: Int = 42
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let title: String
 
                 var body: some View {
@@ -426,7 +426,7 @@ struct EquatableMacroTests {
             expandedSource: """
             struct Model {
                 @Other.State
-                @_EquatableCheck(type: Int.self) var value: Int
+                @_EquatableCheck(value: _$value(of: Int.self)) var value: Int
             }
 
             extension Model: Equatable {
@@ -488,7 +488,7 @@ struct EquatableMacroTests {
             """
             struct BandView: View {
                 let year: Int
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let name: String
 
                 var body: some View {
@@ -615,6 +615,90 @@ struct EquatableMacroTests {
             macroSpecs: macroSpecs,
             failureHandler: failureHander
         )
+    }
+
+    @Test(arguments: [
+        ("@EquatableIgnored var action = {}", true),
+        ("@Equatable.EquatableIgnored var action = {}", true),
+        ("@EquatableIgnored var action = { (value: Int) in print(value) }", true),
+        ("@EquatableIgnored var action = ({ print(1) })", true),
+        ("@Equatable.EquatableIgnored var action = (({ print(1) }))", true),
+        // The initializer calls the closure, so the property isn't a closure.
+        ("@EquatableIgnored var value = { 1 }()", false),
+        ("@EquatableIgnored var value = ({ 1 })()", false),
+        ("@EquatableIgnored var value = ({ 1 }())", false),
+        ("@EquatableIgnored var value = ({ 1 }, 2)", false),
+        ("@Equatable.EquatableIgnored var value = { 1 }()", false),
+    ])
+    func equatableIgnoredCannotBeAppliedToInferredClosures(source: String, isRejected: Bool) throws {
+        let property = try #require(DeclSyntax("\(raw: source)").as(VariableDeclSyntax.self))
+        let attribute = try #require(property.attributes.first?.as(AttributeSyntax.self))
+        let context = BasicMacroExpansionContext()
+
+        let peers = try EquatableIgnoredMacro.expansion(of: attribute, providingPeersOf: property, in: context)
+
+        #expect(peers.isEmpty)
+        #expect(context.diagnostics.map(\.message) == (isRejected ? ["@EquatableIgnored cannot be applied to closures"] : []))
+        #expect(context.diagnostics.allSatisfy { $0.node.id == attribute.id })
+    }
+
+    @Test(arguments: ["EquatableIgnored", "Equatable.EquatableIgnored"], [
+        ("Binding", "Binding"),
+        ("SwiftUI.Binding", "Binding"),
+        ("SwiftUI .Binding", "Binding"),
+        ("FocusedBinding(\\.value)", "FocusedBinding"),
+        ("SwiftUI.FocusedBinding(\\.value)", "FocusedBinding"),
+        ("SwiftUI.State", nil),
+        ("Other.Binding", nil),
+    ])
+    func equatableIgnoredRejectsQualifiedBindings(marker: String, wrapper: (source: String, rejectedName: String?)) throws {
+        let source: DeclSyntax = "@\(raw: marker) @\(raw: wrapper.source) var value: Bool"
+        let property = try #require(source.as(VariableDeclSyntax.self))
+        let attribute = try #require(property.attributes.first?.as(AttributeSyntax.self))
+        let context = BasicMacroExpansionContext()
+
+        _ = try EquatableIgnoredMacro.expansion(of: attribute, providingPeersOf: property, in: context)
+
+        #expect(context.diagnostics.map(\.message) == (wrapper.rejectedName.map {
+            ["@EquatableIgnored cannot be applied to @\($0) properties"]
+        } ?? []))
+        #expect(context.diagnostics.allSatisfy { $0.node.id == attribute.id })
+    }
+
+    @Test(arguments: ["EquatableIgnoredUnsafeClosure", "Equatable.EquatableIgnoredUnsafeClosure"], [
+        ("1", true),
+        ("-1", true),
+        ("1.5", true),
+        ("true", true),
+        (#""text""#, true),
+        (#""\(1)""#, true),
+        ("[1]", true),
+        ("[1: 2]", true),
+        ("(1)", true),
+        ("({ 1 }, 2)", true),
+        ("{}", false),
+        ("({})", false),
+        // The type of these values isn't visible in the syntax, and each of them may be a closure.
+        ("{ { 1 } }()", false),
+        ("makeAction()", false),
+        ("Actions.default", false),
+        ("handler", false),
+    ])
+    func unsafeClosureMarkerRejectsInferredValuesThatAreNotClosures(
+        marker: String,
+        initializer: (source: String, isRejected: Bool)
+    ) throws {
+        let source: DeclSyntax = "@\(raw: marker) var value = \(raw: initializer.source)"
+        let property = try #require(source.as(VariableDeclSyntax.self))
+        let attribute = try #require(property.attributes.first?.as(AttributeSyntax.self))
+        let context = BasicMacroExpansionContext()
+
+        _ = try EquatableIgnoredUnsafeClosureMacro.expansion(of: attribute, providingPeersOf: property, in: context)
+
+        #expect(context.diagnostics.map(\.message) == (initializer.isRejected
+                ? ["@EquatableIgnoredUnsafeClosure can only be applied to closures"]
+                : []))
+        #expect(context.diagnostics.allSatisfy { $0.node.id == attribute.id })
     }
 
     @Test
@@ -755,7 +839,7 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct CustomView: View {
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 var name: String
                 let closure: (() -> Void)?
 
@@ -837,7 +921,7 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct CustomView: View {
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 var name: String
                 let closure: (@MainActor () -> Void)?
 
@@ -908,7 +992,7 @@ struct EquatableMacroTests {
             """
             struct CustomView: View {
                 let closure: (() -> Void)?
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 var name: String
 
                 var body: some View {
@@ -968,7 +1052,7 @@ struct EquatableMacroTests {
             """
             struct CustomView: View {
                 let closure: (@MainActor () -> Void)?
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 var name: String
 
                 var body: some View {
@@ -1198,15 +1282,15 @@ struct EquatableMacroTests {
             }
             struct ContentView: View {
                 @State private var count = 0
-                @_EquatableCheck(type: CustomType.self)
+                @_EquatableCheck(value: _$value(of: CustomType.self))
                 let customType: CustomType
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let name: String
-                @_EquatableCheck(type: Color.self)
+                @_EquatableCheck(value: _$value(of: Color.self))
                 let color: Color
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let id: String
-                @_EquatableCheck(type: Int.self)
+                @_EquatableCheck(value: _$value(of: Int.self))
                 let hour: Int = 21
                 let classType: ClassType
                 let onTapOptional: (() -> Void)?
@@ -1307,15 +1391,15 @@ struct EquatableMacroTests {
                 struct NestedType: Equatable {
                     let nestedInt: Int
                 }
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let name: String
-                @_EquatableCheck(type: [Int].self)
+                @_EquatableCheck(value: _$value(of: [Int].self))
                 let first: [Int]
-                @_EquatableCheck(type: Array<Int>.self)
+                @_EquatableCheck(value: _$value(of: Array<Int>.self))
                 let second: Array<Int>
-                @_EquatableCheck(type: Swift.Array<Int>.self)
+                @_EquatableCheck(value: _$value(of: Swift.Array<Int>.self))
                 let third: Swift.Array<Int>
-                @_EquatableCheck(type: NestedType.self)
+                @_EquatableCheck(value: _$value(of: NestedType.self))
                 let nestedType: NestedType
             }
 
@@ -1375,15 +1459,15 @@ struct EquatableMacroTests {
                 struct NestedType: Equatable {
                     let nestedInt: Int
                 }
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let name: String
-                @_EquatableCheck(type: [Int: Int].self)
+                @_EquatableCheck(value: _$value(of: [Int: Int].self))
                 let first: [Int:Int]
-                @_EquatableCheck(type: Dictionary<Int, Int>.self)
+                @_EquatableCheck(value: _$value(of: Dictionary<Int, Int>.self))
                 let second: Dictionary<Int, Int>
-                @_EquatableCheck(type: Swift.Dictionary<Int, Int>.self)
+                @_EquatableCheck(value: _$value(of: Swift.Dictionary<Int, Int>.self))
                 let third: Swift.Dictionary<Int, Int>
-                @_EquatableCheck(type: NestedType.self)
+                @_EquatableCheck(value: _$value(of: NestedType.self))
                 let nestedType: NestedType
             }
 
@@ -1408,7 +1492,7 @@ struct EquatableMacroTests {
                 expandedSource: """
                 @MainActor
                 struct Model: @MainActor Hashable {
-                    @_EquatableCheck(type: Int.self)
+                    @_EquatableCheck(value: _$value(of: Int.self))
                     let value: Int
                 }
 
@@ -1420,7 +1504,7 @@ struct EquatableMacroTests {
 
                 extension Model {
                     public func hash(into hasher: inout Hasher) {
-                        _$hash(value, into: &hasher)
+                        _$hash(self.value, into: &hasher)
                     }
                 }
                 """.expectedExpansion(macroHasArguments: true),
@@ -1444,9 +1528,9 @@ struct EquatableMacroTests {
 
             extension User {
                 nonisolated public func hash(into hasher: inout Hasher) {
-                    _$hash(id, into: &hasher)
-                    _$hash(age, into: &hasher)
-                    _$hash(name, into: &hasher)
+                    _$hash(self.id, into: &hasher)
+                    _$hash(self.age, into: &hasher)
+                    _$hash(self.name, into: &hasher)
                 }
             }
             """
@@ -1460,9 +1544,9 @@ struct EquatableMacroTests {
 
             extension User {
                 public func hash(into hasher: inout Hasher) {
-                    _$hash(id, into: &hasher)
-                    _$hash(age, into: &hasher)
-                    _$hash(name, into: &hasher)
+                    _$hash(self.id, into: &hasher)
+                    _$hash(self.age, into: &hasher)
+                    _$hash(self.name, into: &hasher)
                 }
             }
             """
@@ -1476,9 +1560,9 @@ struct EquatableMacroTests {
 
             extension User {
                 public func hash(into hasher: inout Hasher) {
-                    _$hash(id, into: &hasher)
-                    _$hash(age, into: &hasher)
-                    _$hash(name, into: &hasher)
+                    _$hash(self.id, into: &hasher)
+                    _$hash(self.age, into: &hasher)
+                    _$hash(self.name, into: &hasher)
                 }
             }
             """
@@ -1499,13 +1583,13 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct User: Hashable {
-              @_EquatableCheck(type: Int.self)
+              @_EquatableCheck(value: _$value(of: Int.self))
               let id: Int
               var name = ""
               var onTap: () -> Void
-              @_EquatableCheck(type: Int.self)
+              @_EquatableCheck(value: _$value(of: Int.self))
               var age: Int
-              @_EquatableCheck(type: String.self)
+              @_EquatableCheck(value: _$value(of: String.self))
               var name: String
             }
 
@@ -1534,9 +1618,9 @@ struct EquatableMacroTests {
                 expandedSource:
                 """
                 struct MainActorView: View {
-                    @_EquatableCheck(type: Int.self)
+                    @_EquatableCheck(value: _$value(of: Int.self))
                     let a: Int 
-                    @_EquatableCheck(type: String.self)
+                    @_EquatableCheck(value: _$value(of: String.self))
                     let name: String
 
                     var body: some View {
@@ -1570,13 +1654,13 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct Person {
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let name: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let lastName: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let random: String
-                @_EquatableCheck(type: UUID.self)
+                @_EquatableCheck(value: _$value(of: UUID.self))
                 let id: UUID
             }
 
@@ -1602,7 +1686,7 @@ struct EquatableMacroTests {
             """,
             expandedSource: """
             struct Model {
-                @_EquatableCheck(type: Int.self)
+                @_EquatableCheck(value: _$value(of: Int.self))
                 let value: Int
             }
 
@@ -1632,13 +1716,13 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct Person {
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let name: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let lastName: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let random: String
-                @_EquatableCheck(type: UUID.self)
+                @_EquatableCheck(value: _$value(of: UUID.self))
                 let id: UUID
             }
 
@@ -1697,11 +1781,11 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct Person {
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let first: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let second: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let third: String
             }
 
@@ -1734,13 +1818,13 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct Person {
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let name: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let lastName: String
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let random: String
-                @_EquatableCheck(type: UUID.self)
+                @_EquatableCheck(value: _$value(of: UUID.self))
                 let id: UUID
             }
 
@@ -1768,7 +1852,7 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct TestGenericContent<Content: View> {
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let name: String
                 let closure: (() -> Content)?
             }
@@ -1782,6 +1866,20 @@ struct EquatableMacroTests {
             macroSpecs: macroSpecs,
             failureHandler: failureHander
         )
+    }
+
+    @Test(arguments: ["Equatable.", "Equatable .", "Equatable /* module */ ."])
+    func triviaInQualifiedMarkersDoesNotAffectExclusion(qualifier: String) throws {
+        let declaration = try #require(DeclSyntax("""
+        struct Model {
+            @\(raw: qualifier)EquatableIgnored var cache = 0
+            @\(raw: qualifier)EquatableIgnoredUnsafeClosure var action: () -> Void = {}
+        }
+        """).as(StructDeclSyntax.self))
+        let variables = declaration.memberBlock.members.compactMap { $0.decl.as(VariableDeclSyntax.self) }
+        try #require(variables.count == 2)
+        #expect(EquatableMacro.shouldSkip(variables[0]))
+        #expect(EquatableMacro.isMarkedWithEquatableIgnoredUnsafeClosure(variables[1]))
     }
 
     @Test
@@ -1836,21 +1934,21 @@ struct EquatableMacroTests {
             expandedSource:
             """
             struct Shapes {
-                @_EquatableCheck(type: Plain.self)
+                @_EquatableCheck(value: _$value(of: Plain.self))
                 let plain: Plain
-                @_EquatableCheck(type: Plain?.self)
+                @_EquatableCheck(value: _$value(of: Plain?.self))
                 let optional: Plain?
-                @_EquatableCheck(type: (Plain?).self)
+                @_EquatableCheck(value: _$value(of: (Plain?).self))
                 let unwrapped: Plain!
-                @_EquatableCheck(type: (any Shape).self)
+                @_EquatableCheck(value: _$value(of: (any Shape).self))
                 let existential: any Shape
-                @_EquatableCheck(type: (Shape & AnyObject).self)
+                @_EquatableCheck(value: _$value(of: (Shape & AnyObject).self))
                 let composition: Shape & AnyObject
                 let tuple: (Int, String)
                 let metatype: Plain.Type
-                @_EquatableCheck(type: [String: Int].self)
+                @_EquatableCheck(value: _$value(of: [String: Int].self))
                 let dictionary: [String:Int]
-                @_EquatableCheck(type: Outer.Inner.self)
+                @_EquatableCheck(value: _$value(of: Outer.Inner.self))
                 let nested: Outer.Inner
                 @_EquatableCheck(value: 0)
                 var inferred = 0
@@ -1875,11 +1973,44 @@ struct EquatableMacroTests {
     }
 
     @Test
+    func checkAttributeIsNotAttachedToInitializersThatCannotBeMacroArguments() async throws {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Initializers {
+                let mapped = [1].map { v in v + 1 }
+                let conditional = if flag { 1 } else { 2 }
+                let switched = switch flag { case true: 1; case false: 2 }
+                let plain = max(1, 2)
+            }
+            """,
+            expandedSource:
+            """
+            struct Initializers {
+                let mapped = [1].map { v in v + 1 }
+                let conditional = if flag { 1 } else { 2 }
+                let switched = switch flag { case true: 1; case false: 2 }
+                @_EquatableCheck(value: max(1, 2))
+                let plain = max(1, 2)
+            }
+
+            extension Initializers: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    _$isEqual(lhs.mapped, rhs.mapped) && _$isEqual(lhs.conditional, rhs.conditional) && _$isEqual(lhs.switched, rhs.switched) && _$isEqual(lhs.plain, rhs.plain)
+                }
+            }
+            """,
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test
     func checkPassesForEquatableAndClassProperties() async throws {
         assertMacroExpansion(
             """
             struct Foo {
-                @_EquatableCheck(type: Bar.self)
+                @_EquatableCheck(value: _$value(of: Bar.self))
                 let bar: Bar
                 @_EquatableCheck(value: 0)
                 var count = 0
@@ -1902,7 +2033,7 @@ struct EquatableMacroTests {
         assertMacroExpansion(
             """
             struct Foo {
-                @_EquatableCheck(type: Bar.self)
+                @_EquatableCheck(value: _$value(of: Bar.self))
                 let bar: Bar
                 @_EquatableCheck(value: Bar())
                 var inferred = Bar()
@@ -1965,7 +2096,7 @@ struct EquatableMacroTests {
         assertMacroExpansion(
             """
             struct Foo {
-                @_EquatableCheck(type: Int.self)
+                @_EquatableCheck(value: _$value(of: Int.self))
                 func bar() {}
             }
             """,
@@ -1983,6 +2114,223 @@ struct EquatableMacroTests {
         )
     }
 
+    @Test
+    func observedStoredPropertiesAreComparedAndHashed() {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model: Hashable {
+                var first: Int {
+                    willSet {}
+                }
+                var second: Int {
+                    didSet {}
+                }
+                var third: Int {
+                    willSet {}
+                    didSet {}
+                }
+                var inferred = 0 {
+                    didSet {}
+                }
+            }
+            """,
+            expandedSource:
+            """
+            struct Model: Hashable {
+                @_EquatableCheck(value: _$value(of: Int.self))
+                var first: Int {
+                    willSet {}
+                }
+                @_EquatableCheck(value: _$value(of: Int.self))
+                var second: Int {
+                    didSet {}
+                }
+                @_EquatableCheck(value: _$value(of: Int.self))
+                var third: Int {
+                    willSet {}
+                    didSet {}
+                }
+                @_EquatableCheck(value: 0)
+                var inferred = 0 {
+                    didSet {}
+                }
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    _$isEqual(lhs.first, rhs.first) && _$isEqual(lhs.second, rhs.second) && _$isEqual(lhs.third, rhs.third) && _$isEqual(lhs.inferred, rhs.inferred)
+                }
+            }
+
+            extension Model {
+                nonisolated public func hash(into hasher: inout Hasher) {
+                    _$hash(self.first, into: &hasher)
+                    _$hash(self.second, into: &hasher)
+                    _$hash(self.third, into: &hasher)
+                    _$hash(self.inferred, into: &hasher)
+                }
+            }
+            """,
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test
+    func computedAndExcludedObservedPropertiesAreSkipped() {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model {
+                let id: Int
+                var shorthand: Int { 0 }
+                var explicit: Int {
+                    get { 0 }
+                    set {}
+                }
+                @EquatableIgnored var ignored: Int {
+                    didSet {}
+                }
+                @State var state: Int {
+                    didSet {}
+                }
+                static var shared: Int = 0 {
+                    didSet {}
+                }
+            }
+            """,
+            expandedSource:
+            """
+            struct Model {
+                @_EquatableCheck(value: _$value(of: Int.self))
+                let id: Int
+                var shorthand: Int { 0 }
+                var explicit: Int {
+                    get { 0 }
+                    set {}
+                }
+                var ignored: Int {
+                    didSet {}
+                }
+                @State var state: Int {
+                    didSet {}
+                }
+                static var shared: Int = 0 {
+                    didSet {}
+                }
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    _$isEqual(lhs.id, rhs.id)
+                }
+            }
+            """,
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test
+    func lazyAndQualifiedMarkerPropertiesAreSkipped() {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model: Hashable {
+                let id: Int
+                lazy var cached = 0
+                lazy var observed: Int = 0 {
+                    didSet {}
+                }
+                @Equatable.EquatableIgnored var ignored = 0
+                @Equatable.EquatableIgnored var observedIgnored = 0 {
+                    didSet {}
+                }
+                @Equatable.EquatableIgnoredUnsafeClosure var action: () -> Void
+                @Equatable.EquatableIgnoredUnsafeClosure var observedAction: () -> Void {
+                    didSet {}
+                }
+            }
+            """,
+            expandedSource:
+            """
+            struct Model: Hashable {
+                @_EquatableCheck(value: _$value(of: Int.self))
+                let id: Int
+                lazy var cached = 0
+                lazy var observed: Int = 0 {
+                    didSet {}
+                }
+                @Equatable.EquatableIgnored var ignored = 0
+                @Equatable.EquatableIgnored var observedIgnored = 0 {
+                    didSet {}
+                }
+                @Equatable.EquatableIgnoredUnsafeClosure var action: () -> Void
+                @Equatable.EquatableIgnoredUnsafeClosure var observedAction: () -> Void {
+                    didSet {}
+                }
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    _$isEqual(lhs.id, rhs.id)
+                }
+            }
+
+            extension Model {
+                nonisolated public func hash(into hasher: inout Hasher) {
+                    _$hash(self.id, into: &hasher)
+                }
+            }
+            """,
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test
+    func observedClosuresRequireAnExplicitMarker() {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model {
+                let id: Int
+                var action: () -> Void {
+                    didSet {}
+                }
+            }
+            """,
+            expandedSource:
+            """
+            struct Model {
+                @_EquatableCheck(value: _$value(of: Int.self))
+                let id: Int
+                var action: () -> Void {
+                    didSet {}
+                }
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    _$isEqual(lhs.id, rhs.id)
+                }
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message: "Arbitary closures are not supported in @Equatable",
+                    line: 4,
+                    column: 5,
+                    fixIts: [
+                        FixItSpec(message: "Consider marking the closure with@EquatableIgnoredUnsafeClosure if it doesn't effect the view's body output.")
+                    ]
+                )
+            ],
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
 }
 
 // swiftlint:enable all

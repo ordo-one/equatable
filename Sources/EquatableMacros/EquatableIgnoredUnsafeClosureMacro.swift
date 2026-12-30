@@ -100,15 +100,17 @@ public struct EquatableIgnoredUnsafeClosureMacro: PeerMacro {
             return []
         }
 
-        if let typeAnnotation = binding.typeAnnotation?.type {
-            if !isClosure(type: typeAnnotation) {
-                let diagnostic = Diagnostic(
-                    node: node,
-                    message: MacroExpansionErrorMessage("@EquatableIgnoredUnsafeClosure can only be applied to closures")
-                )
-                context.diagnose(diagnostic)
-                return []
-            }
+        let isRejected = if let typeAnnotation = binding.typeAnnotation?.type {
+            !isClosure(type: typeAnnotation)
+        } else {
+            (binding.initializer?.value).map(isKnownNonClosure(expression:)) ?? false
+        }
+        if isRejected {
+            let diagnostic = Diagnostic(
+                node: node,
+                message: MacroExpansionErrorMessage("@EquatableIgnoredUnsafeClosure can only be applied to closures")
+            )
+            context.diagnose(diagnostic)
         }
 
         return []

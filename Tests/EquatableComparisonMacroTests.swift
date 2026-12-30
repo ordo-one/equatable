@@ -208,7 +208,7 @@ struct EquatableComparisonMacroTests {
             """#,
             expandedSource: #"""
             struct Model: Hashable {
-                @_EquatableCheck(type: String.self)
+                @_EquatableCheck(value: _$value(of: String.self))
                 let id: String
                 @EquatableCompared(by: \Document.identifier)
                 var document: Document
@@ -222,7 +222,7 @@ struct EquatableComparisonMacroTests {
 
             extension Model {
                 nonisolated public func hash(into hasher: inout Hasher) {
-                    _$hash(id, into: &hasher)
+                    _$hash(self.id, into: &hasher)
                     hasher.combine(self.document[keyPath: \Document.identifier])
                 }
             }

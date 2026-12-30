@@ -9,6 +9,8 @@ import SwiftSyntaxMacros
 /// This macro creates a standard equality implementation by comparing all stored properties
 /// that aren't explicitly marked to be skipped with `@EquatableIgnored`.
 /// Properties with SwiftUI property wrappers (like `@State`, `@ObservedObject`, etc.) are skipped automatically.
+/// Stored properties with `willSet` or `didSet` observers are compared like any other; computed properties are not.
+/// `lazy` properties are skipped, as in the conformance that Swift synthesizes: reading one requires a mutable value.
 ///
 /// Class-typed properties don't have to be `Equatable`: they are compared by identity (`===`) unless the class
 /// conforms to `Equatable`, in which case its own `==` is used. The generated `==` calls the overloaded `_$isEqual`
@@ -78,7 +80,7 @@ import SwiftSyntaxMacros
 /// }
 /// extension User {
 ///     nonisolated public func hash(into hasher: inout Hasher) {
-///         _$hash(id, into: &hasher)
+///         _$hash(self.id, into: &hasher)
 ///     }
 /// }
 /// ```
@@ -182,7 +184,7 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
     enum PropertyExtraction {
         /// A property that takes part in the generated conformance.
         case property(EquatableProperty)
-        /// Not a stored instance property, or explicitly excluded (property wrappers, `@EquatableIgnored`, ...).
+        /// Not a stored instance property, lazy, or explicitly excluded (property wrappers, `@EquatableIgnored`, ...).
         case skip
         /// A closure property that isn't marked with `@EquatableIgnoredUnsafeClosure`.
         case closure
@@ -210,16 +212,18 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
 
         guard let binding = declaration.bindings.first,
               let identifier = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier,
-              binding.accessorBlock == nil || comparisonAttribute != nil,
-              !declaration.isStatic else {
+              binding.isStored,
+              !declaration.isStatic,
+              // The getter of a lazy property is mutating, so `==` and `hash(into:)` can't read it.
+              !declaration.isLazy else {
             return .skip
         }
         guard !shouldSkip(declaration), !isMarkedWithEquatableIgnoredUnsafeClosure(declaration) else {
             return .skip
         }
 
-        let isClosureProperty = (binding.typeAnnotation?.type).map(isClosure) == true
-            || (binding.initializer?.value.is(ClosureExprSyntax.self) ?? false)
+        let isClosureProperty = (binding.typeAnnotation?.type).map(isClosure(type:)) == true
+            || (binding.initializer?.value).map(isClosure(expression:)) == true
         if isClosureProperty {
             return .closure
         }

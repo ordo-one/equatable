@@ -17,7 +17,7 @@ Ideal for teams scaling SwiftUI in large apps.
 
 ## Overview
 
-The `@Equatable` macro generates an `Equatable` implementation that compares all of a struct's stored instance properties. Properties with SwiftUI property wrappers like @State and @Environment are excluded because they trigger view updates through other mechanisms. Class-typed properties are compared by identity unless the class is itself `Equatable`. Properties that aren't `Equatable` and don't affect the output of the view body can be marked with `@EquatableIgnored` to exclude them from the generated implementation; the macro reports such properties with an error on the property itself. Closures are not permitted by default but can be marked with `@EquatableIgnoredUnsafeClosure` to indicate that they are safe to exclude from equality checks.
+The `@Equatable` macro generates an `Equatable` implementation that compares all of a struct's stored instance properties. This includes properties with `willSet` or `didSet` observers, but not computed properties. `lazy` properties are skipped, as they are in the conformance that Swift synthesizes. Properties with SwiftUI property wrappers like @State and @Environment are excluded because they trigger view updates through other mechanisms. Class-typed properties are compared by identity unless the class is itself `Equatable`. Properties that aren't `Equatable` and don't affect the output of the view body can be marked with `@EquatableIgnored` to exclude them from the generated implementation; the macro reports such properties with an error on the property itself. Closures are not permitted by default but can be marked with `@EquatableIgnoredUnsafeClosure` to indicate that they are safe to exclude from equality checks.
 
 ## Installation
 
@@ -103,7 +103,7 @@ struct AvatarView: View {
 
 ## Diagnostics
 
-Macros only see the syntax of the struct, so `@Equatable` can't tell whether a property's type conforms to `Equatable`. To still report the problem on the right line, the macro attaches `@_EquatableCheck(type: ...)` (or `@_EquatableCheck(value: ...)` for properties whose type is inferred from the initializer) to each automatically compared property. Properties marked with `@EquatableCompared` skip this check. The compiler type-checks the argument and resolves it to a pass or fail expansion of that macro. A property that is neither `Equatable` nor a class is reported on the property, with a fix-it that marks it with `@EquatableIgnored`:
+Macros only see the syntax of the struct, so `@Equatable` can't tell whether a property's type conforms to `Equatable`. To still report the problem on the right line, the macro attaches `@_EquatableCheck(value: ...)` to each automatically compared property, passing either the initializer or a placeholder of the declared type. The check is left out where that isn't possible, for example for initializers that contain a closure, `if` or `switch`; a non-`Equatable` property is then reported inside the generated `==`. Properties marked with `@EquatableCompared` skip this check. The compiler type-checks the argument and resolves it to a pass or fail expansion of that macro. A property that is neither `Equatable` nor a class is reported on the property, with a fix-it that marks it with `@EquatableIgnored`:
 
 ```swift
 struct Theme {}
@@ -470,7 +470,7 @@ extension User: Equatable {
 }
 extension User {
     nonisolated public func hash(into hasher: inout Hasher) {
-        _$hash(id, into: &hasher)
+        _$hash(self.id, into: &hasher)
     }
 }
 ```

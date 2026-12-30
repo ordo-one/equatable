@@ -18,8 +18,7 @@ public struct EquatableComparedMacro: PeerMacro {
         let parentAttributes: AttributeListSyntax?
         parentAttributes = parent?.as(StructDeclSyntax.self)?.attributes
         guard parentAttributes?.contains(where: { element in
-            guard let attribute = element.as(AttributeSyntax.self) else { return false }
-            return ["Equatable", "Equatable.Equatable"].contains(attribute.attributeName.trimmedDescription)
+            element.as(AttributeSyntax.self)?.isEquatableMacro(named: "Equatable") ?? false
         }) == true else {
             throw MacroExpansionErrorMessage("@EquatableCompared requires an enclosing @Equatable struct")
         }
@@ -37,15 +36,16 @@ public struct EquatableComparedMacro: PeerMacro {
         }
         guard !declaration.modifiers.contains(where: {
             $0.name.tokenKind == .keyword(.static) || $0.name.tokenKind == .keyword(.class)
-        }), isStored(binding) else {
+        }), binding.isStored else {
             throw MacroExpansionErrorMessage("@EquatableCompared can only be applied to instance stored properties")
         }
-        let excludedNames = [
-            "EquatableIgnored", "Equatable.EquatableIgnored",
-            "EquatableIgnoredUnsafeClosure", "Equatable.EquatableIgnoredUnsafeClosure"
-        ]
+        guard !declaration.isLazy else {
+            throw MacroExpansionErrorMessage("@EquatableCompared cannot be applied to lazy properties")
+        }
+        let excludedNames = ["EquatableIgnored", "EquatableIgnoredUnsafeClosure"]
         if declaration.attributes.contains(where: { element in
-            element.as(AttributeSyntax.self).map { excludedNames.contains($0.attributeName.trimmedDescription) } == true
+            guard let attribute = element.as(AttributeSyntax.self) else { return false }
+            return excludedNames.contains(where: attribute.isEquatableMacro(named:))
         }) {
             throw MacroExpansionErrorMessage("@EquatableCompared cannot be combined with an equality exclusion marker")
         }
@@ -53,24 +53,16 @@ public struct EquatableComparedMacro: PeerMacro {
             throw MacroExpansionErrorMessage("@EquatableCompared cannot be applied to automatically skipped SwiftUI properties")
         }
         guard binding.typeAnnotation.map({ isClosure(type: $0.type) }) != true,
-              binding.initializer?.value.is(ClosureExprSyntax.self) != true else {
+              (binding.initializer?.value).map(isClosure(expression:)) != true else {
             throw MacroExpansionErrorMessage("@EquatableCompared cannot be applied to closures")
         }
         return try comparison(from: marker)
     }
 
-    private static func isStored(_ binding: PatternBindingSyntax) -> Bool {
-        guard let block = binding.accessorBlock else { return true }
-        guard case let .accessors(accessors) = block.accessors, !accessors.isEmpty else { return false }
-        return accessors.allSatisfy {
-            $0.accessorSpecifier.tokenKind == .keyword(.willSet) || $0.accessorSpecifier.tokenKind == .keyword(.didSet)
-        }
-    }
-
     static func attributes(in declaration: VariableDeclSyntax) -> [AttributeSyntax] {
         declaration.attributes.compactMap { element in
             guard let attribute = element.as(AttributeSyntax.self),
-                  ["EquatableCompared", "Equatable.EquatableCompared"].contains(attribute.attributeName.trimmedDescription) else {
+                  attribute.isEquatableMacro(named: "EquatableCompared") else {
                 return nil
             }
             return attribute
