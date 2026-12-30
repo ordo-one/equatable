@@ -103,7 +103,7 @@ public struct EquatableIgnoredUnsafeClosureMacro: PeerMacro {
         let isRejected = if let typeAnnotation = binding.typeAnnotation?.type {
             !isClosure(type: typeAnnotation)
         } else {
-            (binding.initializer?.value).map(isKnownNonClosure(expression:)) ?? false
+            binding.initializer?.value.isKnownNonClosure ?? false
         }
         if isRejected {
             let diagnostic = Diagnostic(

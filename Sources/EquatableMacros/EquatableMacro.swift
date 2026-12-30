@@ -223,7 +223,7 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
         }
 
         let isClosureProperty = (binding.typeAnnotation?.type).map(isClosure(type:)) == true
-            || (binding.initializer?.value).map(isClosure(expression:)) == true
+            || binding.initializer?.value.isClosure == true
         if isClosureProperty {
             return .closure
         }

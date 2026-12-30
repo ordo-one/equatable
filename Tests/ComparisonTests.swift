@@ -141,8 +141,10 @@ private struct MigratedProperties {
 struct ComparisonTests {
     @Test
     func initializersThatCannotBeMacroArgumentsAreCompared() {
-        #expect(InitializerProperties(id: 1) == InitializerProperties(id: 1))
-        #expect(InitializerProperties(id: 1) != InitializerProperties(id: 2))
+        let lhs = InitializerProperties(id: 1)
+        let same = InitializerProperties(id: 1)
+        #expect(lhs == same)
+        #expect(lhs != InitializerProperties(id: 2))
     }
 
     @Test
@@ -165,7 +167,10 @@ struct ComparisonTests {
         #expect(value != MetatypeProperties(any: Int.self, concrete: nil, optionalShape: Circle.self))
         #expect(value != MetatypeProperties(any: Int.self, concrete: Int.self, optionalShape: Square.self))
         #expect(value != MetatypeProperties(any: Int.self, concrete: Int.self, unwrapped: Int.self, optionalShape: Circle.self))
-        #expect(MetatypeProperties() == MetatypeProperties())
+
+        let empty = MetatypeProperties()
+        let otherEmpty = MetatypeProperties()
+        #expect(empty == otherEmpty)
     }
 
     @Test

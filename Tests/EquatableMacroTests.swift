@@ -665,6 +665,26 @@ struct EquatableMacroTests {
         #expect(context.diagnostics.allSatisfy { $0.node.id == attribute.id })
     }
 
+    @Test
+    func equatableIgnoredAcceptsConditionallyCompiledAttributes() throws {
+        let source: DeclSyntax = """
+        @EquatableIgnored
+        #if DEBUG
+        @available(*, deprecated)
+        #endif
+        var value: Bool
+        """
+        let property = try #require(source.as(VariableDeclSyntax.self))
+        let attribute = try #require(property.attributes.first?.as(AttributeSyntax.self))
+        try #require(property.attributes.contains { $0.is(IfConfigDeclSyntax.self) })
+        let context = BasicMacroExpansionContext()
+
+        let peers = try EquatableIgnoredMacro.expansion(of: attribute, providingPeersOf: property, in: context)
+
+        #expect(peers.isEmpty)
+        #expect(context.diagnostics.isEmpty)
+    }
+
     @Test(arguments: ["EquatableIgnoredUnsafeClosure", "Equatable.EquatableIgnoredUnsafeClosure"], [
         ("1", true),
         ("-1", true),
@@ -1894,6 +1914,31 @@ struct EquatableMacroTests {
             expandedSource: """
             struct Model {
                 let value: some Equatable = 1
+            }
+
+            extension Model: Equatable {
+                nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
+                    _$isEqual(lhs.value, rhs.value)
+                }
+            }
+            """,
+            macroSpecs: macroSpecs,
+            failureHandler: failureHander
+        )
+    }
+
+    @Test
+    func wrappedPropertyWithoutTypeOrInitializerIsComparedWithoutACheck() {
+        assertMacroExpansion(
+            """
+            @Equatable
+            struct Model {
+                @Wrapped var value
+            }
+            """,
+            expandedSource: """
+            struct Model {
+                @Wrapped var value
             }
 
             extension Model: Equatable {

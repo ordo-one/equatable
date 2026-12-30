@@ -48,7 +48,7 @@ public struct EquatableIgnoredMacro: PeerMacro {
         let isClosureProperty = if let typeAnnotation = binding.typeAnnotation?.type {
             isClosure(type: typeAnnotation)
         } else {
-            (binding.initializer?.value).map(isClosure(expression:)) ?? false
+            binding.initializer?.value.isClosure ?? false
         }
         if isClosureProperty {
             let diagnostic = Diagnostic(

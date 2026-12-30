@@ -6,10 +6,8 @@ extension AttributeSyntax {
         if let identifierType = attributeName.as(IdentifierTypeSyntax.self) {
             return identifierType.name.text == name
         }
-        guard let memberType = attributeName.as(MemberTypeSyntax.self) else {
-            return false
-        }
-        return memberType.name.text == name
-            && memberType.baseType.as(IdentifierTypeSyntax.self)?.name.text == "Equatable"
+        let memberType = attributeName.as(MemberTypeSyntax.self)
+        return memberType?.name.text == name
+            && memberType?.baseType.as(IdentifierTypeSyntax.self)?.name.text == "Equatable"
     }
 }

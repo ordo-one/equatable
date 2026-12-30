@@ -53,7 +53,7 @@ public struct EquatableComparedMacro: PeerMacro {
             throw MacroExpansionErrorMessage("@EquatableCompared cannot be applied to automatically skipped SwiftUI properties")
         }
         guard binding.typeAnnotation.map({ isClosure(type: $0.type) }) != true,
-              (binding.initializer?.value).map(isClosure(expression:)) != true else {
+              binding.initializer?.value.isClosure != true else {
             throw MacroExpansionErrorMessage("@EquatableCompared cannot be applied to closures")
         }
         return try comparison(from: marker)

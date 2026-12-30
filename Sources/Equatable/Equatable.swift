@@ -292,12 +292,6 @@ public macro EquatableIgnoredUnsafeClosure() = #externalMacro(module: "Equatable
 // only as values: `(x: Int, y: Int)` converts to `(Int, Int)`, but `(x: Int, y: Int).Type` doesn't convert to
 // `(Int, Int).Type`. This matters for type aliases, which the macro can't see through.
 
-/// Stands in for a value of a property's declared type in the argument of `@_EquatableCheck`.
-/// Macro arguments are type-checked but never evaluated, so this is never called.
-public func _$value<T>(of _: T.Type) -> T {
-    fatalError("Only used to type-check the argument of @_EquatableCheck")
-}
-
 @attached(peer)
 public macro _EquatableCheck<T: Equatable>(value: T) =
     #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
