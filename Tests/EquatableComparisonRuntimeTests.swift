@@ -65,11 +65,51 @@ private struct OptionalNestedProjection: Hashable {
     var container: DocumentContainer
 }
 
+private struct NonEquatableCache {
+    var value: Int
+}
+
 @Equatable
-private struct ObservedProjection: Hashable {
-    @EquatableCompared(by: \ComparisonDocument.identifier)
-    var `default`: ComparisonDocument {
-        didSet {}
+private struct ExtensionHashable {
+    let id: Int
+    @EquatableIgnored var cache = 0
+    @Equatable.EquatableIgnored var qualifiedCache = 0
+    @EquatableIgnored var unhashableCache = NonEquatableCache(value: 0)
+    @EquatableCompared(using: LowercasedString.self) var name = ""
+}
+
+extension ExtensionHashable: Hashable {}
+
+private protocol RefinedHashable: Hashable {}
+
+@Equatable
+private struct RefinedExtensionHashable {
+    let id: Int
+    @EquatableIgnored var cache = 0
+}
+
+extension RefinedExtensionHashable: RefinedHashable, Hashable {}
+
+private struct EquatableOnly: Equatable {
+    let value: Int
+}
+
+/// Compiles only if no `hash(into:)` is generated for types that aren't `Hashable`.
+@Equatable
+private struct NotHashable {
+    let value: EquatableOnly
+}
+
+/// Compiles only if no `hash(into:)` is generated for generic types that declare `Hashable` in an extension.
+@Equatable
+private struct ConditionallyHashable<Value: Equatable> {
+    let value: Value
+    @EquatableIgnored var cache = 0
+}
+
+extension ConditionallyHashable: Hashable where Value: Hashable {
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(value)
     }
 }
 
@@ -206,6 +246,15 @@ private struct InheritedIsolationComparison: Hashable {
         @EquatableCompared(.identity)
         var owner: ComparisonDocument?
     }
+
+    @MainActor
+    @Equatable(isolation: .main)
+    private struct MainActorExtensionHashable {
+        let id: Int
+        @EquatableIgnored var cache = 0
+    }
+
+    extension MainActorExtensionHashable: @MainActor Hashable {}
 #endif
 
 @Suite
@@ -279,13 +328,35 @@ struct EquatableComparisonRuntimeTests {
     }
 
     @Test
-    func observersAndEscapedPropertyNamesParticipate() {
-        var lhs = ObservedProjection(default: ComparisonDocument(1))
-        let rhs = ObservedProjection(default: ComparisonDocument(1))
+    func hashableDeclaredInExtensionMatchesEquality() {
+        let lhs = ExtensionHashable(id: 1, name: "A")
+        var rhs = ExtensionHashable(id: 1, name: "a")
+        rhs.cache = 1
+        rhs.qualifiedCache = 1
+        rhs.unhashableCache.value = 1
         #expect(lhs == rhs)
-        #expect(Set([lhs]).contains(rhs))
-        lhs.default = ComparisonDocument(2)
-        #expect(lhs != rhs)
+        #expect(lhs.hashValue == rhs.hashValue)
+        #expect(lhs != ExtensionHashable(id: 2, name: "A"))
+
+        let refined = RefinedExtensionHashable(id: 1, cache: 0)
+        let sameRefined = RefinedExtensionHashable(id: 1, cache: 1)
+        #expect(refined == sameRefined)
+        #expect(refined.hashValue == sameRefined.hashValue)
+    }
+
+    @Test
+    func typesWithoutHashableOnlyCompare() {
+        #expect(NotHashable(value: EquatableOnly(value: 1)) == NotHashable(value: EquatableOnly(value: 1)))
+        #expect(NotHashable(value: EquatableOnly(value: 1)) != NotHashable(value: EquatableOnly(value: 2)))
+    }
+
+    @Test
+    func genericTypesCanImplementConditionalHashing() {
+        let lhs = ConditionallyHashable(value: 1, cache: 0)
+        let same = ConditionallyHashable(value: 1, cache: 1)
+        #expect(lhs == same)
+        #expect(Set([lhs, same, ConditionallyHashable(value: 2)]).count == 2)
+        #expect(ConditionallyHashable(value: EquatableOnly(value: 1)) != ConditionallyHashable(value: EquatableOnly(value: 2)))
     }
 
     @Test
@@ -372,6 +443,15 @@ struct EquatableComparisonRuntimeTests {
             let owner = ComparisonDocument(2)
             let first = MainActorHashComparison(document: ComparisonDocument(1), name: "A", owner: owner)
             let second = MainActorHashComparison(document: ComparisonDocument(1), name: "a", owner: owner)
+            #expect(first == second)
+            #expect(Set([first, second]).count == 1)
+        }
+
+        @Test
+        @MainActor
+        func mainActorHashableDeclaredInExtensionMatchesEquality() {
+            let first = MainActorExtensionHashable(id: 1, cache: 0)
+            let second = MainActorExtensionHashable(id: 1, cache: 1)
             #expect(first == second)
             #expect(Set([first, second]).count == 1)
         }

@@ -9,6 +9,8 @@ import SwiftSyntaxMacros
 /// This macro creates a standard equality implementation by comparing all stored properties
 /// that aren't explicitly marked to be skipped with `@EquatableIgnored`.
 /// Properties with SwiftUI property wrappers (like `@State`, `@ObservedObject`, etc.) are skipped automatically.
+/// Stored properties with `willSet` or `didSet` observers are compared like any other; computed properties are not.
+/// `lazy` properties are skipped, as in the conformance that Swift synthesizes: reading one requires a mutable value.
 ///
 /// Class-typed properties don't have to be `Equatable`: they are compared by identity (`===`) unless the class
 /// conforms to `Equatable`, in which case its own `==` is used. The generated `==` calls the overloaded `_$isEqual`
@@ -59,6 +61,15 @@ import SwiftSyntaxMacros
 ///
 /// If the type is marked as conforming to `Hashable` the compiler synthesized `Hashable` implementation will not be correct.
 /// That's why the `@Equatable` macro will also generate a `Hashable` implementation for the type that is aligned with the `Equatable` implementation.
+/// This applies whether `Hashable` is declared on the struct or in an extension. Don't implement `hash(into:)` by hand:
+/// it would redeclare the generated one. Use `@EquatableCompared` to customize how a property is compared and hashed.
+/// A protocol that refines `Hashable` isn't enough for the macro to generate hashing; declare `Hashable` as well.
+///
+/// The macro can't see the requirements of a conformance declared in an extension, such as
+/// `extension Box: Hashable where Value: Hashable {}`. It therefore doesn't generate hashing from an extension for generic
+/// structs, or for structs nested in a generic type or in an extension. Swift synthesizes `hash(into:)` for those from all
+/// stored properties, which may not match the generated `==`. Declare `Hashable` on the struct, or implement
+/// `hash(into:)` by hand.
 ///
 /// ```swift
 /// import Equatable
@@ -78,7 +89,7 @@ import SwiftSyntaxMacros
 /// }
 /// extension User {
 ///     nonisolated public func hash(into hasher: inout Hasher) {
-///         _$hash(id, into: &hasher)
+///         _$hash(self.id, into: &hasher)
 ///     }
 /// }
 /// ```
@@ -182,7 +193,7 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
     enum PropertyExtraction {
         /// A property that takes part in the generated conformance.
         case property(EquatableProperty)
-        /// Not a stored instance property, or explicitly excluded (property wrappers, `@EquatableIgnored`, ...).
+        /// Not a stored instance property, lazy, or explicitly excluded (property wrappers, `@EquatableIgnored`, ...).
         case skip
         /// A closure property that isn't marked with `@EquatableIgnoredUnsafeClosure`.
         case closure
@@ -210,16 +221,18 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
 
         guard let binding = declaration.bindings.first,
               let identifier = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier,
-              binding.accessorBlock == nil || comparisonAttribute != nil,
-              !declaration.isStatic else {
+              binding.isStored,
+              !declaration.isStatic,
+              // The getter of a lazy property is mutating, so `==` and `hash(into:)` can't read it.
+              !declaration.isLazy else {
             return .skip
         }
         guard !shouldSkip(declaration), !isMarkedWithEquatableIgnoredUnsafeClosure(declaration) else {
             return .skip
         }
 
-        let isClosureProperty = (binding.typeAnnotation?.type).map(isClosure) == true
-            || (binding.initializer?.value.is(ClosureExprSyntax.self) ?? false)
+        let isClosureProperty = (binding.typeAnnotation?.type).map(isClosure(type:)) == true
+            || binding.initializer?.value.isClosure == true
         if isClosureProperty {
             return .closure
         }
@@ -260,7 +273,7 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
 
     private static func generateExtensions(
         for properties: [EquatableProperty],
-        declaration: StructDeclSyntax,
+        isHashable: Bool,
         type: some TypeSyntaxProtocol,
         isolation: Isolation
     ) -> [ExtensionDeclSyntax] {
@@ -271,7 +284,7 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
         ) else {
             return []
         }
-        guard declaration.isHashable else {
+        guard isHashable else {
             return [equatable]
         }
         guard let hashable = generateHashableExtensionSyntax(
@@ -288,7 +301,7 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
         of node: AttributeSyntax,
         attachedTo declaration: some DeclGroupSyntax,
         providingExtensionsOf type: some TypeSyntaxProtocol,
-        conformingTo _: [TypeSyntax],
+        conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
         // Extract isolation argument from the macro
@@ -313,10 +326,34 @@ public struct EquatableMacro: ExtensionMacro, MemberAttributeMacro {
 
         return Self.generateExtensions(
             for: sortedProperties,
-            declaration: structDecl,
+            isHashable: Self.shouldGenerateHashing(for: structDecl, missingConformances: protocols, in: context),
             type: type,
             isolation: isolation
         )
+    }
+
+    private static func shouldGenerateHashing(
+        for declaration: StructDeclSyntax,
+        missingConformances: [TypeSyntax],
+        in context: some MacroExpansionContext
+    ) -> Bool {
+        if declaration.isHashable {
+            return true
+        }
+        // The compiler omits protocols that the type already states a conformance to. If `Hashable` is missing, the
+        // conformance may be declared in an extension. Without a generated `hash(into:)`, Swift would synthesize one
+        // from all stored properties, which is inconsistent with the generated `==`. Conformances that are only
+        // implied by a refined protocol are still listed; Swift rejects those types because nothing is synthesized.
+        if missingConformances.contains(where: \.isHashable) {
+            return false
+        }
+        // Only generic types can conform conditionally, and the requirements of that extension aren't visible here.
+        // The generic parameters may belong to an enclosing type, and an enclosing extension doesn't show whether
+        // the type it extends is generic.
+        return declaration.genericParameterClause == nil && !context.lexicalContext.contains { node in
+            node.is(ExtensionDeclSyntax.self)
+                || node.asProtocol((any WithGenericParametersSyntax).self)?.genericParameterClause != nil
+        }
     }
 
     /// Attaches `@_EquatableCheck` to every stored property that takes part in the generated `==`.

@@ -3,6 +3,8 @@
 /// This macro creates a standard equality implementation by comparing all stored properties
 /// that aren't explicitly marked to be skipped with `@EquatableIgnored.
 /// Properties with SwiftUI property wrappers (like `@State`, `@ObservedObject`, etc.) are skipped automatically.
+/// Stored properties with `willSet` or `didSet` observers are compared like any other; computed properties are not.
+/// `lazy` properties are skipped, as in the conformance that Swift synthesizes: reading one requires a mutable value.
 ///
 /// Class-typed properties don't have to be `Equatable`: they are compared by identity (`===`) unless the class
 /// conforms to `Equatable`, in which case its own `==` is used. The generated `==` calls the overloaded `_$isEqual`
@@ -57,6 +59,15 @@
 ///
 /// If the type is marked as conforming to `Hashable` the compiler synthesized `Hashable` implementation will not be correct.
 /// That's why the `@Equatable` macro will also generate a `Hashable` implementation for the type that is aligned with the `Equatable` implementation.
+/// This applies whether `Hashable` is declared on the struct or in an extension. Don't implement `hash(into:)` by hand:
+/// it would redeclare the generated one. Use `@EquatableCompared` to customize how a property is compared and hashed.
+/// A protocol that refines `Hashable` isn't enough for the macro to generate hashing; declare `Hashable` as well.
+///
+/// The macro can't see the requirements of a conformance declared in an extension, such as
+/// `extension Box: Hashable where Value: Hashable {}`. It therefore doesn't generate hashing from an extension for generic
+/// structs, or for structs nested in a generic type or in an extension. Swift synthesizes `hash(into:)` for those from all
+/// stored properties, which may not match the generated `==`. Declare `Hashable` on the struct, or implement
+/// `hash(into:)` by hand.
 ///
 /// ```swift
 /// import Equatable
@@ -76,7 +87,7 @@
 /// }
 /// extension User {
 ///     nonisolated public func hash(into hasher: inout Hasher) {
-///         _$hash(id, into: &hasher)
+///         _$hash(self.id, into: &hasher)
 ///     }
 /// }
 /// ```
@@ -275,43 +286,20 @@ public macro EquatableIgnoredUnsafeClosure() = #externalMacro(module: "Equatable
 //
 // `@Equatable` cannot know whether a property's type conforms to `Equatable`, because macros only
 // see syntax. Instead, it attaches `@_EquatableCheck` to each automatically compared stored property, passing the
-// property's type (or initializer value when the type is inferred) as the macro argument. Macro
+// initializer, or `_$value(of: PropertyType.self)` when the type is explicit, as the macro argument. Macro
 // arguments are type-checked, so the compiler selects one of the overloads below:
 //
-// - `Equatable` types and classes resolve to `EquatableCheckPassMacro`, which expands to nothing.
+// - `Equatable` types, classes, metatypes, `Void`, and tuples of up to six `Equatable` elements resolve to
+//   `EquatableCheckPassMacro`, which expands to nothing.
 // - anything else resolves to `EquatableCheckFailMacro`, which emits an error on the property itself
 //   instead of somewhere inside the generated `==`.
 //
 // Classes that don't conform to `Equatable` are accepted because the generated `==` compares them by
-// identity (see `_$isEqual`).
-
-// MARK: - Properties with an explicit type annotation
-
-@attached(peer)
-public macro _EquatableCheck<T: Equatable>(type: T.Type) =
-    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
-
-@attached(peer)
-public macro _EquatableCheck<T: AnyObject>(type: T.Type) =
-    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
-
-@attached(peer)
-public macro _EquatableCheck<T: Equatable & AnyObject>(type: T.Type) =
-    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
-
-@attached(peer)
-public macro _EquatableCheck<T: AnyObject>(type: T?.Type) =
-    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
-
-@attached(peer)
-public macro _EquatableCheck<T: Equatable & AnyObject>(type: T?.Type) =
-    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
-
-@attached(peer)
-public macro _EquatableCheck<T>(type: T.Type) =
-    #externalMacro(module: "EquatableMacros", type: "EquatableCheckFailMacro")
-
-// MARK: - Properties whose type is inferred from the initializer
+// identity (see `_$isEqual`). Metatypes are compared by identity too.
+//
+// The check takes a value rather than a metatype because tuple labels and protocol metatypes convert implicitly
+// only as values: `(x: Int, y: Int)` converts to `(Int, Int)`, but `(x: Int, y: Int).Type` doesn't convert to
+// `(Int, Int).Type`. This matters for type aliases, which the macro can't see through.
 
 @attached(peer)
 public macro _EquatableCheck<T: Equatable>(value: T) =
@@ -332,6 +320,46 @@ public macro _EquatableCheck<T: AnyObject>(value: T?) =
 @attached(peer)
 public macro _EquatableCheck<T: Equatable & AnyObject>(value: T?) =
     #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
+
+@attached(peer)
+public macro _EquatableCheck(value: Any.Type) =
+    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
+
+@attached(peer)
+public macro _EquatableCheck(value: Any.Type?) =
+    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
+
+@attached(peer)
+public macro _EquatableCheck(value: Void) =
+    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
+
+// swiftlint:disable large_tuple
+
+@attached(peer)
+public macro _EquatableCheck<A: Equatable, B: Equatable>(value: (A, B)) =
+    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
+
+@attached(peer)
+public macro _EquatableCheck<A: Equatable, B: Equatable, C: Equatable>(value: (A, B, C)) =
+    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
+
+@attached(peer)
+public macro _EquatableCheck<A: Equatable, B: Equatable, C: Equatable, D: Equatable>(value: (A, B, C, D)) =
+    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
+
+@attached(peer)
+public macro _EquatableCheck<A: Equatable, B: Equatable, C: Equatable, D: Equatable, E: Equatable>(
+    value: (A, B, C, D, E)
+) =
+    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
+
+@attached(peer)
+public macro _EquatableCheck<A: Equatable, B: Equatable, C: Equatable, D: Equatable, E: Equatable, F: Equatable>(
+    value: (A, B, C, D, E, F)
+) =
+    #externalMacro(module: "EquatableMacros", type: "EquatableCheckPassMacro")
+
+// swiftlint:enable large_tuple
 
 @attached(peer)
 public macro _EquatableCheck<T>(value: T) =

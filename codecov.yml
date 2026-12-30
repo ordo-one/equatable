@@ -1,3 +1,5 @@
 coverage:
   ignore:
     - "Tests/**"
+    # Only type-checked in macro arguments, never executed.
+    - "Sources/Equatable/EquatableCheckValue.swift"

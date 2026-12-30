@@ -17,7 +17,7 @@ Ideal for teams scaling SwiftUI in large apps.
 
 ## Overview
 
-The `@Equatable` macro generates an `Equatable` implementation that compares all of a struct's stored instance properties. Properties with SwiftUI property wrappers like @State and @Environment are excluded because they trigger view updates through other mechanisms. Class-typed properties are compared by identity unless the class is itself `Equatable`. Properties that aren't `Equatable` and don't affect the output of the view body can be marked with `@EquatableIgnored` to exclude them from the generated implementation; the macro reports such properties with an error on the property itself. Closures are not permitted by default but can be marked with `@EquatableIgnoredUnsafeClosure` to indicate that they are safe to exclude from equality checks.
+The `@Equatable` macro generates an `Equatable` implementation that compares all of a struct's stored instance properties. This includes properties with `willSet` or `didSet` observers, but not computed properties. `lazy` properties are skipped, as they are in the conformance that Swift synthesizes. Properties with SwiftUI property wrappers like @State and @Environment are excluded because they trigger view updates through other mechanisms. Class-typed properties are compared by identity unless the class is itself `Equatable`. Properties that aren't `Equatable` and don't affect the output of the view body can be marked with `@EquatableIgnored` to exclude them from the generated implementation; the macro reports such properties with an error on the property itself. Closures are not permitted by default but can be marked with `@EquatableIgnoredUnsafeClosure` to indicate that they are safe to exclude from equality checks.
 
 ## Installation
 
@@ -103,7 +103,7 @@ struct AvatarView: View {
 
 ## Diagnostics
 
-Macros only see the syntax of the struct, so `@Equatable` can't tell whether a property's type conforms to `Equatable`. To still report the problem on the right line, the macro attaches `@_EquatableCheck(type: ...)` (or `@_EquatableCheck(value: ...)` for properties whose type is inferred from the initializer) to each automatically compared property. Properties marked with `@EquatableCompared` skip this check. The compiler type-checks the argument and resolves it to a pass or fail expansion of that macro. A property that is neither `Equatable` nor a class is reported on the property, with a fix-it that marks it with `@EquatableIgnored`:
+Macros only see the syntax of the struct, so `@Equatable` can't tell whether a property's type conforms to `Equatable`. To still report the problem on the right line, the macro attaches `@_EquatableCheck(value: ...)` to each automatically compared property, passing either the initializer or a placeholder of the declared type. The check is left out where that isn't possible, for example for initializers that contain a closure, `if` or `switch`; a non-`Equatable` property is then reported inside the generated `==`. Properties marked with `@EquatableCompared` skip this check. The compiler type-checks the argument and resolves it to a pass or fail expansion of that macro. A property that is neither `Equatable` nor a class is reported on the property, with a fix-it that marks it with `@EquatableIgnored`:
 
 ```swift
 struct Theme {}
@@ -451,6 +451,10 @@ it will not cause a re-render when the value of `enabled` changes. The closure w
 
 If the type is marked as conforming to `Hashable` the compiler synthesized `Hashable` implementation will not be correct. That's why the `@Equatable` macro will also generate a `Hashable` implementation for the type that is aligned with the `Equatable` implementation. Class properties that aren't `Hashable` are hashed by identity; an `Equatable` class that isn't `Hashable` doesn't contribute to the hash, which keeps `hash(into:)` consistent with its `==`.
 
+This applies whether `Hashable` is declared on the struct or in an extension. Don't implement `hash(into:)` by hand: it would redeclare the generated one. Use `@EquatableCompared` to customize how a property is compared and hashed. A protocol that refines `Hashable` isn't enough for the macro to generate hashing; declare `Hashable` as well.
+
+The macro can't see the requirements of a conformance declared in an extension, such as `extension Box: Hashable where Value: Hashable {}`. It therefore doesn't generate hashing from an extension for generic structs, or for structs nested in a generic type or in an extension. Swift synthesizes `hash(into:)` for those from all stored properties, which may not match the generated `==`. Declare `Hashable` on the struct, or implement `hash(into:)` by hand.
+
 ```swift
 import Equatable
 @Equatable
@@ -470,7 +474,7 @@ extension User: Equatable {
 }
 extension User {
     nonisolated public func hash(into hasher: inout Hasher) {
-        _$hash(id, into: &hasher)
+        _$hash(self.id, into: &hasher)
     }
 }
 ```

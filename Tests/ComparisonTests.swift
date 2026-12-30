@@ -48,8 +48,151 @@ private struct DefaultProperties: Hashable {
     let type: Any.Type
 }
 
+private let flag = true
+
+/// The initializers of these properties can't be copied into the argument of `@_EquatableCheck`.
+@Equatable
+private struct InitializerProperties {
+    let mapped = [1].map { value in value + 1 }
+    let conditional = if flag { 1 } else { 2 }
+    let switched = switch flag {
+    case true: "a"
+    case false: "b"
+    }
+
+    var id: Int
+}
+
+private typealias Pair = (Int, String)
+private typealias LabeledPair = (x: Int, y: Int)
+
+private func makeLabeledPair() -> LabeledPair {
+    (1, 2)
+}
+
+@Equatable
+private struct TupleProperties {
+    var pair: Pair
+    var labeled: LabeledPair
+    var inferred = makeLabeledPair()
+}
+
+private protocol Shape {}
+private struct Circle: Shape {}
+private struct Square: Shape {}
+private typealias AnyMetatype = Any.Type
+private typealias ShapeMetatype = any Shape.Type
+private typealias OptionalShapeMetatype = (any Shape.Type)?
+
+@Equatable
+private struct MetatypeProperties: Hashable {
+    var any: Any.Type?
+    var concrete: Int.Type?
+    var unwrapped: Any.Type!
+    var alias: AnyMetatype = Int.self
+    var shape: ShapeMetatype = Circle.self
+    var optionalShape: OptionalShapeMetatype = nil
+}
+
+@Equatable
+private struct VoidProperties: Hashable {
+    var void: Void
+    var empty: ()
+    var id: Int
+}
+
+/// A type with a custom `==` but no `Equatable` conformance, as described in the README.
+private final class UnconformedClass {
+    let id: Int
+
+    init(_ id: Int) {
+        self.id = id
+    }
+
+    static func == (lhs: UnconformedClass, rhs: UnconformedClass) -> Bool {
+        lhs.id == rhs.id
+    }
+}
+
+private struct RawValue: RawRepresentable {
+    var rawValue: Int
+}
+
+private enum UnconformedClassComparator: EquatableComparator {
+    static func areEqual(_ lhs: UnconformedClass, _ rhs: UnconformedClass) -> Bool {
+        lhs == rhs
+    }
+}
+
+@Equatable
+private struct UnmigratedProperties {
+    let object: UnconformedClass
+}
+
+@Equatable
+private struct MigratedProperties {
+    @EquatableCompared(using: UnconformedClassComparator.self)
+    var object: UnconformedClass
+    @EquatableCompared(by: \RawValue.rawValue)
+    var raw: RawValue
+}
+
 @Suite
 struct ComparisonTests {
+    @Test
+    func initializersThatCannotBeMacroArgumentsAreCompared() {
+        let lhs = InitializerProperties(id: 1)
+        let same = InitializerProperties(id: 1)
+        #expect(lhs == same)
+        #expect(lhs != InitializerProperties(id: 2))
+    }
+
+    @Test
+    func tuplesBehindAliasesAndCallsAreCompared() {
+        let value = TupleProperties(pair: (1, "a"), labeled: (1, 2))
+        #expect(value == TupleProperties(pair: (1, "a"), labeled: (1, 2)))
+        #expect(value != TupleProperties(pair: (1, "b"), labeled: (1, 2)))
+        #expect(value != TupleProperties(pair: (1, "a"), labeled: (1, 3)))
+        #expect(value != TupleProperties(pair: (1, "a"), labeled: (1, 2), inferred: (1, 3)))
+    }
+
+    @Test
+    func optionalMetatypesUseTypeIdentity() {
+        let value = MetatypeProperties(any: Int.self, concrete: Int.self, optionalShape: Circle.self)
+        let equal = MetatypeProperties(any: Int.self, concrete: Int.self, optionalShape: Circle.self)
+        #expect(value == equal)
+        #expect(value.hashValue == equal.hashValue)
+        #expect(value != MetatypeProperties(any: String.self, concrete: Int.self, optionalShape: Circle.self))
+        #expect(value != MetatypeProperties(any: nil, concrete: Int.self, optionalShape: Circle.self))
+        #expect(value != MetatypeProperties(any: Int.self, concrete: nil, optionalShape: Circle.self))
+        #expect(value != MetatypeProperties(any: Int.self, concrete: Int.self, optionalShape: Square.self))
+        #expect(value != MetatypeProperties(any: Int.self, concrete: Int.self, unwrapped: Int.self, optionalShape: Circle.self))
+
+        let empty = MetatypeProperties()
+        let otherEmpty = MetatypeProperties()
+        #expect(empty == otherEmpty)
+    }
+
+    @Test
+    func voidPropertiesAreAlwaysEqual() {
+        let value = VoidProperties(void: (), empty: (), id: 1)
+        #expect(value == VoidProperties(void: (), empty: (), id: 1))
+        #expect(value.hashValue == VoidProperties(void: (), empty: (), id: 1).hashValue)
+        #expect(value != VoidProperties(void: (), empty: (), id: 2))
+    }
+
+    @Test
+    func customOperatorsWithoutConformanceNeedAnExplicitComparison() {
+        let first = UnconformedClass(1)
+        let second = UnconformedClass(1)
+        #expect(UnmigratedProperties(object: first) != UnmigratedProperties(object: second))
+
+        let migrated = MigratedProperties(object: first, raw: RawValue(rawValue: 1))
+        #expect(migrated == MigratedProperties(object: second, raw: RawValue(rawValue: 1)))
+        #expect(migrated != MigratedProperties(object: second, raw: RawValue(rawValue: 2)))
+        #expect(migrated != MigratedProperties(object: UnconformedClass(2), raw: RawValue(rawValue: 1)))
+    }
+
     @Test
     func generatedConformancePreservesDefaultComparisonAndHashing() {
         let object = IdentityValue(1)

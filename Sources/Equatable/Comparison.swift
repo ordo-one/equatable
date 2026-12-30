@@ -9,7 +9,9 @@
 //   with `hasher.combine`, otherwise they don't contribute to the hash (which keeps `hash(into:)`
 //   consistent with `==`).
 // - tuples of `Equatable` elements are compared element-wise, like the standard library's tuple `==`.
-// - metatypes are compared and hashed by identity, like the standard library's `Any.Type` `==`.
+// - metatypes and optional metatypes are compared and hashed by identity, like the standard library's
+//   `Any.Type?` `==`.
+// - `Void` values are always equal and don't contribute to the hash.
 //
 // These are public only because macro expansions must be able to call them. Don't call them directly.
 
@@ -46,6 +48,17 @@ public func _$isEqual<T: Equatable & AnyObject>(_ lhs: T?, _ rhs: T?) -> Bool {
 @inlinable
 public func _$isEqual(_ lhs: Any.Type, _ rhs: Any.Type) -> Bool {
     lhs == rhs
+}
+
+@inlinable
+public func _$isEqual(_ lhs: Any.Type?, _ rhs: Any.Type?) -> Bool {
+    lhs == rhs
+}
+
+/// The empty tuple has a single value, so two of them are always equal.
+@inlinable
+public func _$isEqual(_: Void, _: Void) -> Bool {
+    true
 }
 
 @inlinable
@@ -125,6 +138,15 @@ public func _$hash(_ value: (some Hashable & AnyObject)?, into hasher: inout Has
 public func _$hash(_ value: Any.Type, into hasher: inout Hasher) {
     hasher.combine(ObjectIdentifier(value))
 }
+
+@inlinable
+public func _$hash(_ value: Any.Type?, into hasher: inout Hasher) {
+    hasher.combine(value.map { ObjectIdentifier($0) })
+}
+
+/// `Void` values are always equal, so there is nothing to hash.
+@inlinable
+public func _$hash(_: Void, into _: inout Hasher) {}
 
 /// See the non-optional `Equatable & AnyObject` overload.
 @inlinable
