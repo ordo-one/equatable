@@ -17,6 +17,9 @@ extension EquatableMacro {
     }
 
     static func shouldSkip(atribute node: AttributeSyntax) -> Bool {
+        if node.isEquatableMacro(named: "EquatableIgnored") {
+            return true
+        }
         if let identifierType = node.attributeName.as(IdentifierTypeSyntax.self),
            shouldSkip(identifierType: identifierType) {
             return true
@@ -29,9 +32,6 @@ extension EquatableMacro {
     }
 
     static func shouldSkip(identifierType node: IdentifierTypeSyntax) -> Bool {
-        if node.name.text == "EquatableIgnored" {
-            return true
-        }
         if skippablePropertyWrappers.contains(node.name.text) {
             return true
         }
@@ -48,10 +48,7 @@ extension EquatableMacro {
 
     static func isMarkedWithEquatableIgnoredUnsafeClosure(_ varDecl: VariableDeclSyntax) -> Bool {
         varDecl.attributes.contains(where: { attribute in
-            if let attributeName = attribute.as(AttributeSyntax.self)?.attributeName.as(IdentifierTypeSyntax.self)?.name.text {
-                return attributeName == "EquatableIgnoredUnsafeClosure"
-            }
-            return false
+            attribute.as(AttributeSyntax.self)?.isEquatableMacro(named: "EquatableIgnoredUnsafeClosure") ?? false
         })
     }
 

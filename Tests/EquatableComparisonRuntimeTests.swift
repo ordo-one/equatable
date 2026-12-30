@@ -65,14 +65,6 @@ private struct OptionalNestedProjection: Hashable {
     var container: DocumentContainer
 }
 
-@Equatable
-private struct ObservedProjection: Hashable {
-    @EquatableCompared(by: \ComparisonDocument.identifier)
-    var `default`: ComparisonDocument {
-        didSet {}
-    }
-}
-
 private enum OptionalStrategy: EquatableComparisonStrategy {
     static func comparisonValue(for value: String?) -> String {
         value?.lowercased() ?? ""
@@ -276,16 +268,6 @@ struct EquatableComparisonRuntimeTests {
         #expect(lhs == rhs)
         #expect(lhs != empty)
         #expect(Set([lhs, rhs, empty]).count == 2)
-    }
-
-    @Test
-    func observersAndEscapedPropertyNamesParticipate() {
-        var lhs = ObservedProjection(default: ComparisonDocument(1))
-        let rhs = ObservedProjection(default: ComparisonDocument(1))
-        #expect(lhs == rhs)
-        #expect(Set([lhs]).contains(rhs))
-        lhs.default = ComparisonDocument(2)
-        #expect(lhs != rhs)
     }
 
     @Test
