@@ -11,11 +11,11 @@ extension EquatableMacro {
             guard let metatype = checkMetatypeExpression(for: type) else {
                 return nil
             }
-            return "@_EquatableCheck(type: \(metatype))"
+            return "@_EquatableCheck(value: _$value(of: \(metatype)))"
         }
         if let initializer = property.initializer {
-            // Tuples are compared by the tuple overloads of `_$isEqual`; there is no tuple overload of the check.
-            if initializer.is(TupleExprSyntax.self) {
+            // Tuple literals are checked by the tuple overloads of `_$isEqual`.
+            if initializer.is(TupleExprSyntax.self) || !canBeMacroArgument(initializer) {
                 return nil
             }
             return "@_EquatableCheck(value: \(initializer.trimmed))"
@@ -23,11 +23,21 @@ extension EquatableMacro {
         return nil
     }
 
+    /// Whether an initializer can be copied into the argument of `@_EquatableCheck(value:)`.
+    ///
+    /// Names declared inside a closure (parameters, local variables) don't resolve in an attribute argument,
+    /// and `if` and `switch` expressions are only allowed as the source of an assignment.
+    private static func canBeMacroArgument(_ initializer: ExprSyntax) -> Bool {
+        let finder = UnsupportedArgumentFinder(viewMode: .sourceAccurate)
+        finder.walk(initializer)
+        return !finder.foundUnsupportedExpression
+    }
+
     /// `Type.self` for the given type, parenthesised where the grammar requires it.
     static func checkMetatypeExpression(for type: TypeSyntax) -> ExprSyntax? {
         let type = type.trimmed
 
-        // Tuples and metatypes have dedicated `_$isEqual` overloads but no overload of the check.
+        // Literal tuples and metatypes are checked by their dedicated `_$isEqual` overloads.
         if type.is(TupleTypeSyntax.self) || type.is(MetatypeTypeSyntax.self) {
             return nil
         }
@@ -49,5 +59,25 @@ extension EquatableMacro {
             return "\(type).self"
         }
         return "(\(type)).self"
+    }
+}
+
+/// Finds expressions that don't compile when an initializer is copied into a macro argument.
+private final class UnsupportedArgumentFinder: SyntaxVisitor {
+    private(set) var foundUnsupportedExpression = false
+
+    override func visit(_: ClosureExprSyntax) -> SyntaxVisitorContinueKind {
+        foundUnsupportedExpression = true
+        return .skipChildren
+    }
+
+    override func visit(_: IfExprSyntax) -> SyntaxVisitorContinueKind {
+        foundUnsupportedExpression = true
+        return .skipChildren
+    }
+
+    override func visit(_: SwitchExprSyntax) -> SyntaxVisitorContinueKind {
+        foundUnsupportedExpression = true
+        return .skipChildren
     }
 }

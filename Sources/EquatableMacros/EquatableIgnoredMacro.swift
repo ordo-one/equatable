@@ -45,18 +45,21 @@ public struct EquatableIgnoredMacro: PeerMacro {
             return []
         }
 
-        if let typeAnnotation = binding.typeAnnotation?.type {
-            if isClosure(type: typeAnnotation) {
-                let diagnostic = Diagnostic(
-                    node: node,
-                    message: MacroExpansionErrorMessage("@EquatableIgnored cannot be applied to closures")
-                )
-                context.diagnose(diagnostic)
-            }
+        let isClosureProperty = if let typeAnnotation = binding.typeAnnotation?.type {
+            isClosure(type: typeAnnotation)
+        } else {
+            binding.initializer?.value.isClosure ?? false
+        }
+        if isClosureProperty {
+            let diagnostic = Diagnostic(
+                node: node,
+                message: MacroExpansionErrorMessage("@EquatableIgnored cannot be applied to closures")
+            )
+            context.diagnose(diagnostic)
         }
 
         if let unignorableAttribute = varDecl.attributes
-            .compactMap(attributeName(_:))
+            .compactMap(swiftUIAttributeName(_:))
             .first(where: unignorablePropertyWrappers.contains(_:)) {
             let diagnostic = Diagnostic(
                 node: node,
@@ -69,7 +72,14 @@ public struct EquatableIgnoredMacro: PeerMacro {
         return []
     }
 
-    private static func attributeName(_ attribute: AttributeListSyntax.Element) -> String? {
-        attribute.as(AttributeSyntax.self)?.attributeName.as(IdentifierTypeSyntax.self)?.trimmed.description
+    /// The name of an attribute spelled `@Name` or `@SwiftUI.Name`.
+    private static func swiftUIAttributeName(_ attribute: AttributeListSyntax.Element) -> String? {
+        guard let attributeName = attribute.as(AttributeSyntax.self)?.attributeName else {
+            return nil
+        }
+        if let memberType = attributeName.as(MemberTypeSyntax.self) {
+            return memberType.baseType.as(IdentifierTypeSyntax.self)?.name.text == "SwiftUI" ? memberType.name.text : nil
+        }
+        return attributeName.as(IdentifierTypeSyntax.self)?.name.text
     }
 }

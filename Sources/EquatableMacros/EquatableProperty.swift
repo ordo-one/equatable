@@ -59,7 +59,8 @@ struct EquatableProperty {
         switch comparison {
         case .value:
             // `_$hash` is overloaded so that classes without `Hashable` hash by `ObjectIdentifier`.
-            "_$hash(\(name), into: &hasher)"
+            // `self.` keeps a property named `hasher` from resolving to the parameter.
+            "_$hash(self.\(name), into: &hasher)"
         case .identity:
             // Contextual optional promotion supports both optional and nonoptional
             // references without guessing the property's resolved type from syntax.
